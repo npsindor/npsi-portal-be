@@ -1,6 +1,6 @@
 import type { Db } from "../../database/prisma.service.js";
 import type { UserRow } from "../session/session.service.js";
-import { LOGIN_USER_STATUSES } from "./login-account.js";
+import { LOGIN_USER_STATUSES, verifiedPhone } from "./login-account.js";
 
 // Who a logged-in user is in the community, from the registration records (never from what the client sends):
 // the owner/member of an ACTIVE family, an ACTIVE registered student, or neither. Services decide which kinds may
@@ -24,18 +24,13 @@ const digits = (value: string | null | undefined): string =>
 // once the account has proved it owns that address.
 const emailsOf = (user: UserRow): string[] =>
   user.isVerified && user.email ? [...new Set([user.email, user.email.trim(), user.email.trim().toLowerCase()])] : [];
-// The account's mobile, only when it was confirmed by OTP (registration by mobile, or a verified mobile change).
-const phoneOf = (user: UserRow): string | null => {
-  const phone = user.phoneVerified ? digits(user.phone) : "";
-  return phone.length === 10 ? phone : null;
-};
 
 // A signed-in account that belongs to a registered (admin-approved) family or student, found by the account itself, its
 // verified email or its verified mobile, is a member everywhere; it is never asked to register again.
 export async function communityAccount(db: Db, user: UserRow | null): Promise<CommunityAccount | null> {
   if (!user || !LOGIN_USER_STATUSES.includes(user.status)) return null;
   const emails = emailsOf(user);
-  const phone = phoneOf(user);
+  const phone = verifiedPhone(user);
   const owned = await db.family.findFirst({ where: { ownerUserId: user.id, status: "ACTIVE" }, select: { familyId: true, contactNumber: true } });
   const byContact =
     !owned && (emails.length || phone)

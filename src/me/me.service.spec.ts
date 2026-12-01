@@ -12,7 +12,7 @@ const fakeRepo = (activeFamily = true) => ({
   activeFamilyOwnedBy: mock.fn(async (): Promise<Family | null> => null),
   studentOwnedBy: mock.fn(async (): Promise<Student | null> => null),
   activeFamilyByEmail: mock.fn(async (): Promise<Family | null> => (activeFamily ? familyRow({ id: "f1", familyId: "FAM-1" }) : null)),
-  memberFamilyIdByEmail: mock.fn(async (): Promise<string | null> => "FAM-2"),
+  memberFamilyId: mock.fn(async (_email: string | null, _mobile: string | null): Promise<string | null> => "FAM-2"),
   familyByFamilyId: mock.fn(async (familyId: string) => familyRow({ id: "f2", familyId })),
   membersOfFamily: mock.fn(async (_familyId: string) => [familyMemberRow({ id: "m1", dob: new Date("2000-05-06T00:00:00Z") })]),
   studentByEmail: mock.fn(async (): Promise<Student | null> => studentRow({ id: "s1" })),
@@ -36,14 +36,19 @@ describe("MeService.family", () => {
   });
   test("nothing found: nulls and empty members", async () => {
     const repo = fakeRepo(false);
-    repo.memberFamilyIdByEmail.mock.mockImplementation(async () => null);
+    repo.memberFamilyId.mock.mockImplementation(async () => null);
     repo.studentByEmail.mock.mockImplementation(async () => null);
     assert.deepEqual(await meService(repo).family(user()), { family: null, members: [], student: null });
   });
-  test("users without an email get nothing", async () => {
-    const repo = fakeRepo();
-    assert.deepEqual(await meService(repo).family(user({ email: null })), { family: null, members: [], student: null });
+  test("users without an email get nothing by email; a verified mobile still finds their member record", async () => {
+    const repo = fakeRepo(false);
+    repo.memberFamilyId.mock.mockImplementation(async (email: string | null, mobile: string | null) => (email || mobile ? "FAM-2" : null));
+    assert.deepEqual(await meService(repo).family(user({ email: null, phoneVerified: false })), { family: null, members: [], student: null });
     assert.equal(repo.activeFamilyByEmail.mock.callCount(), 0);
+    assert.deepEqual(repo.memberFamilyId.mock.calls[0].arguments, [null, null], "an unverified mobile is not used");
+    const byMobile = await meService(repo).family(user({ email: null, phone: "+91 91000 00007", phoneVerified: true }));
+    assert.equal(byMobile.family?.familyId, "FAM-2");
+    assert.deepEqual(repo.memberFamilyId.mock.calls[1].arguments, [null, "9100000007"]);
   });
 });
 

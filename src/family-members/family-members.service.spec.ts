@@ -52,13 +52,13 @@ describe("FamilyMembersService", () => {
       "a head can't change status either way",
     );
   });
-  test("a new mobile or email keeps the member ACTIVE, unless the email is already another person's login", async () => {
+  test("a new mobile or email keeps the member ACTIVE, also when it is already someone's login", async () => {
     const { service } = build({ users: [{ id: "u-someone", email: "someone@example.com", role: "user" }] });
     assert.equal((await service.update("m-own", { email: "SON@example.com", mobile: "+91 90000 00001" }, member())).status, "ACTIVE", "same contact");
     assert.equal((await service.update("m-own", { mobile: "9000000099", email: "new@example.com" }, member())).status, "ACTIVE");
-    assert.equal((await service.update("m-own", { email: "someone@example.com" }, member())).status, "PENDING", "someone else's login waits for an admin");
+    assert.equal((await service.update("m-own", { email: "someone@example.com" }, member())).status, "ACTIVE", "that login joins this family");
   });
-  test("adding a member with the email of someone else's login waits for an admin; the head's own email doesn't", async () => {
+  test("adding a member whose email is already a login is ACTIVE at once, like any other member", async () => {
     const { service } = build({
       users: [
         { id: "u-someone", email: "someone@example.com", role: "user" },
@@ -67,7 +67,7 @@ describe("FamilyMembersService", () => {
     });
     const add = (email: string) =>
       service.create({ familyId: FAM, name: "Someone", relationship: "Brother", email }, user({ id: "u-m", email: "me@example.com" }));
-    assert.equal((await add("Someone@Example.com")).status, "PENDING");
+    assert.equal((await add("Someone@Example.com")).status, "ACTIVE");
     assert.equal((await add("me@example.com")).status, "ACTIVE");
   });
   test("a head can't add an active member of another family (that is a transfer) or an administrator's email", async () => {

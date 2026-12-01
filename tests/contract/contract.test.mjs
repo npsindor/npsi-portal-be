@@ -1228,7 +1228,7 @@ describe("email checks ignore case; students are recognised by their login email
       email: " NoFamily@Test.Local ",
     });
     assert.equal(other.status, 201, JSON.stringify(other.body));
-    assert.deepEqual([other.body.email, other.body.status], ["nofamily@test.local", "PENDING"], "stored lower-case; someone else's login waits for an admin");
+    assert.deepEqual([other.body.email, other.body.status], ["nofamily@test.local", "ACTIVE"], "stored lower-case; that login joins the family");
     assert.equal((await api("remove", ["FamilyMember", other.body.id], { token: TOKENS.member })).status, 204);
   });
   test("an active student whose record has no user id is a registered member through their login email (room hunting, Sehat Saathi)", async () => {
@@ -1928,7 +1928,7 @@ describe("member details: marital status (family form, add member) and education
       await query("DELETE FROM student_applications WHERE id = 'sa-contract-1'");
     }
   });
-  test("a member with the email of someone else's login waits for an administrator", async () => {
+  test("a member with the email of someone else's login is ACTIVE at once", async () => {
     const res = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Other Login",
@@ -1936,7 +1936,7 @@ describe("member details: marital status (family form, add member) and education
       email: "nofamily@test.local",
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal(res.body.status, "PENDING");
+    assert.equal(res.body.status, "ACTIVE");
     assert.equal((await api("remove", ["FamilyMember", res.body.id], { token: TOKENS.member })).status, 204);
   });
   test("a member's school / college and company name are saved, edited by the head and shown back", async () => {
@@ -2023,7 +2023,7 @@ describe("security findings (final5 report)", () => {
     // Back to the seeded address for the other suites.
     await query("UPDATE users SET email = 'nofamily@test.local' WHERE id = ?", [IDS.noFamilyUser]);
   });
-  test("22/24: a member carrying another person's verified login mobile waits for an admin; the head can't activate it", async () => {
+  test("a member carrying someone's verified login mobile is ACTIVE at once, and that login then sees the family", async () => {
     const outside = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Outside Mobile",
@@ -2031,9 +2031,9 @@ describe("security findings (final5 report)", () => {
       mobile: "9100000007",
     });
     assert.equal(outside.status, 201, JSON.stringify(outside.body));
-    assert.equal(outside.body.status, "PENDING", "the no-family user's login mobile");
-    const activated = await api("update", ["FamilyMember", outside.body.id], { token: TOKENS.member }).send({ status: "ACTIVE" });
-    assert.equal(activated.body.status, "PENDING", "a head can't approve the member");
+    assert.equal(outside.body.status, "ACTIVE", "the no-family user's login mobile");
+    const mine = await api("myFamily", [], { token: TOKENS.noFamily });
+    assert.equal(mine.body.family?.familyId, FAMILY1, "the no-family login now belongs to this family");
     const child = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Own Mobile Kid",
@@ -2042,6 +2042,7 @@ describe("security findings (final5 report)", () => {
     });
     assert.equal(child.body.status, "ACTIVE", "the head's own mobile on a child is fine");
     for (const id of [outside.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
+    assert.deepEqual((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "removed again: no family");
   });
   test("30: removing a member closes its open transfer request", async () => {
     const kid = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Transfer Kid", relationship: "Son" });

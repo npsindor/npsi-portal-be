@@ -20,9 +20,15 @@ export class MeRepository {
     return this.prisma.family.findFirst({ where: { email, status: "ACTIVE" } });
   }
 
-  // Only an admin-approved (ACTIVE) member links an account to a family; a member a head added on their own is PENDING.
-  async memberFamilyIdByEmail(email: string): Promise<string | null> {
-    const member = await this.prisma.familyMember.findFirst({ where: { email, status: { in: ["ACTIVE", "Active", "APPROVED"] } }, select: { familyId: true } });
+  // An ACTIVE member with the account's email or verified mobile links the account to that family.
+  async memberFamilyId(email: string | null, mobileDigits: string | null): Promise<string | null> {
+    const contact = [...(email ? [{ email }] : []), ...(mobileDigits ? [{ mobileDigits }] : [])];
+    if (!contact.length) return null;
+    const member = await this.prisma.familyMember.findFirst({
+      where: { OR: contact, status: { in: ["ACTIVE", "Active", "APPROVED"] } },
+      select: { familyId: true },
+      orderBy: { id: "asc" },
+    });
     return member?.familyId ?? null;
   }
 

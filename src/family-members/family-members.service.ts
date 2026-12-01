@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { type AdminScope, adminScopeOf, OUTSIDE_VILLAGES, SUPER_ADMIN_SCOPE, villageAllowed } from "../common/admin-access/admin-scope.js";
 import { DEFAULT_LIMIT, toOrderBy } from "../common/dto/list-query.dto.js";
-import { communityAccount } from "../common/eligibility/community-account.js";
 import { loginAccount } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
 import type { UserRow } from "../common/session/session.service.js";
@@ -43,8 +42,6 @@ export const HEAD_NOT_REMOVABLE = "The head of the family can't be removed. Ask 
 export const HEAD_STAYS_HEAD = "The head of the family's relationship can't be changed. Ask an administrator if the head needs to change.";
 export const ADMIN_EMAIL_MEMBER = "This email belongs to an administrator account and can't be added as a family member.";
 
-// How a stored login mobile may be written (older rows keep the +91 / 0 the person typed).
-const phoneSpellings = (mobile: string): string[] => [mobile, `+91${mobile}`, `+91 ${mobile}`, `+91-${mobile}`, `91${mobile}`, `0${mobile}`];
 // A spouse, father or mother is married by the relationship itself (the rule Shagun Bandhan uses).
 const impliesMarried = (relationship: string | null | undefined): boolean => isMarried({ maritalStatus: null, relationship });
 const tenDigits = (value: string | null | undefined): string | null => {
@@ -56,9 +53,8 @@ const sameText = (a: string | null | undefined, b: string | null | undefined) =>
 // remove the members of their own family. Every change recounts the families'
 // member counts in the same transaction.
 // A registered family (approved, so its ₹500 fee was verified) adds and edits its own members without an admin: they
-// are ACTIVE at once (events, the card; Shagun only when the family ticks it for an eligible member). One exception
-// stays with an admin: an email that is already another person's login. An ACTIVE member's email links that login to
-// the family, so such a member waits as PENDING; a head can never pull someone else's account into their family.
+// are ACTIVE at once (events, the card; Shagun only when the family ticks it for an eligible member), also when their
+// email or mobile is already someone's login (that login then belongs to this family).
 // A Student account is only the student: it has no family, so it can't add family members.
 export const STUDENT_NO_MEMBERS = "A student account can't add family members. Student registration is for the student only.";
 
@@ -94,7 +90,7 @@ export class FamilyMembersService {
       if (educationNotAllowed(input.relationship, input.education)) throw new ApiError(400, EDUCATION_FROM_8TH);
       if (impliesMarried(input.relationship)) input.maritalStatus = "MARRIED";
       await this.assertContactsFree(ownFamilyId, input, null);
-      input.status = (await this.contactIsOutsideLogin(ownFamilyId, input, user)) ? "PENDING" : "ACTIVE";
+      input.status = "ACTIVE";
     }
     const row = await this.prisma.$transaction(async (tx) => {
       const [membershipId] = nextMemberIds(input.familyId, await this.repo.latestDisplayIds(memberIdPrefix(input.familyId), tx));
@@ -150,12 +146,6 @@ export class FamilyMembersService {
       if (educationTouched && educationNotAllowed(relationship, education)) throw new ApiError(400, EDUCATION_FROM_8TH);
       if (impliesMarried(relationship)) input = { ...input, maritalStatus: "MARRIED" };
       await this.assertContactsFree(ownFamilyId, input, member.id);
-      // A new email or mobile that is another person's login goes to an admin before the member counts again.
-      const emailChanged = input.email !== undefined && !sameText(input.email, member.email);
-      const mobileChanged = input.mobile !== undefined && tenDigits(input.mobile) !== tenDigits(member.mobile);
-      const changed = { email: emailChanged ? input.email : null, mobile: mobileChanged ? input.mobile : null };
-      if ((emailChanged || mobileChanged) && member.status !== "PENDING" && (await this.contactIsOutsideLogin(ownFamilyId, changed, user)))
-        input = { ...input, status: "PENDING" };
     }
     const row = await this.prisma.$transaction(async (tx) => {
       const fromFamilyId = (await this.repo.findById(id, tx))?.familyId;
@@ -186,24 +176,6 @@ export class FamilyMembersService {
 
   // A head may not add a person who is already an active member of another family (that is a transfer), nor an
   // administrator's email.
-  // Whether this email, or this mobile as someone's verified login, signs in to another person's account that is not
-  // already part of this family. Such a member waits for an admin (PENDING): a head can't attach someone else's account
-  // to their family (security finding 22). Logins of the same family (the head's own mobile on a child) are fine.
-  private async contactIsOutsideLogin(familyId: string, input: { email?: string | null; mobile?: string | null }, user: UserRow): Promise<boolean> {
-    const email = input.email?.trim().toLowerCase() || null;
-    const mobile = tenDigits(input.mobile);
-    const contact: Prisma.UserWhereInput[] = [
-      ...(email && !sameText(email, user.email) ? [{ email }] : []),
-      ...(mobile ? [{ phone: { in: phoneSpellings(mobile) }, phoneVerified: true }] : []),
-    ];
-    if (!contact.length) return false;
-    const logins = await this.prisma.user.findMany({ where: { OR: contact, id: { not: user.id } }, take: 5 });
-    for (const login of logins) {
-      if ((await communityAccount(this.prisma, login))?.familyId !== familyId) return true;
-    }
-    return false;
-  }
-
   private async assertContactsFree(familyId: string, input: { mobile?: string | null; email?: string | null }, memberId: string | null): Promise<void> {
     const mobile = tenDigits(input.mobile);
     // Lower-cased like the stored values, so an upper-case copy of an address can't slip past these checks.
