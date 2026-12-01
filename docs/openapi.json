@@ -14359,7 +14359,8 @@
             "type": "string",
             "enum": [
               "MARRIED",
-              "UNMARRIED"
+              "UNMARRIED",
+              "SINGLE"
             ],
             "nullable": true,
             "description": "Family registration: the head's marital status (asked by the form)"
@@ -15046,7 +15047,8 @@
             "type": "string",
             "enum": [
               "MARRIED",
-              "UNMARRIED"
+              "UNMARRIED",
+              "SINGLE"
             ],
             "nullable": true
           },
@@ -16238,7 +16240,8 @@
             "type": "string",
             "enum": [
               "MARRIED",
-              "UNMARRIED"
+              "UNMARRIED",
+              "SINGLE"
             ],
             "nullable": true
           },
@@ -16337,7 +16340,8 @@
             "type": "string",
             "enum": [
               "MARRIED",
-              "UNMARRIED"
+              "UNMARRIED",
+              "SINGLE"
             ],
             "nullable": true
           },

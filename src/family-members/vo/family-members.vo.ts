@@ -16,7 +16,7 @@ export class FamilyMemberVo {
   @ApiProperty({ type: "string", nullable: true }) occupation!: string | null;
   @ApiProperty({ type: "string", nullable: true }) schoolCollege!: string | null;
   @ApiProperty({ type: "string", nullable: true }) companyName!: string | null;
-  @ApiProperty({ type: "string", enum: ["MARRIED", "UNMARRIED"], nullable: true }) maritalStatus!: string | null;
+  @ApiProperty({ type: "string", enum: ["MARRIED", "UNMARRIED", "SINGLE"], nullable: true }) maritalStatus!: string | null;
   @ApiProperty({ type: "string", nullable: true }) address!: string | null;
   @ApiProperty({ type: "string", nullable: true }) photoUrl!: string | null;
   @ApiProperty({ type: "string", nullable: true }) status!: string | null;

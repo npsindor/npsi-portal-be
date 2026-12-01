@@ -726,12 +726,16 @@ describe("entities: create", () => {
       403,
       "You can only add members to your own family.",
     );
+    assertError(
+      await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Kid", relationship: "Son", photoUrl: "http://x/y.png" }),
+      400,
+      "The photo must be an image uploaded to the portal.",
+    );
     const res = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Kid",
       relationship: "Son",
       status: "INACTIVE",
-      photoUrl: "http://x/y.png",
       membershipId: "CLIENT",
     });
     assert.equal(res.status, 201);
@@ -1383,6 +1387,45 @@ describe("home page: family heads carousel and today's birthdays (registered fam
       await query("UPDATE families SET member_count = (SELECT COUNT(*) FROM family_members WHERE family_id = ?) WHERE family_id = ?", [FAMILY1, FAMILY1]);
     }
   });
+  test("the photo a family uploads for a member (Add / Edit Member) is the one on their birthday wishes", async () => {
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const upload = async () => {
+      const res = await api("upload", [], { token: TOKENS.member }).attach("file", png, { filename: "member.png", contentType: "image/png" });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return res.body.fileUrl;
+    };
+    const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
+    const first = await upload();
+    const added = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
+      familyId: FAMILY1,
+      name: "Photo Birthday",
+      relationship: "Sister",
+      dob: `1992-${today.md}`,
+      photoUrl: first,
+    });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    try {
+      assert.equal(added.body.photoUrl, first);
+      const wish = async () => (await api("homeBirthdays")).body.find((b) => b.name === "Photo Birthday");
+      assert.equal((await wish())?.photoUrl, first, "the uploaded photo is on today's birthday wishes");
+      const second = await upload();
+      const edited = await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ photoUrl: second });
+      assert.equal(edited.status, 200, JSON.stringify(edited.body));
+      assert.equal((await wish())?.photoUrl, second, "a changed photo replaces it");
+      assertError(
+        await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ photoUrl: "https://evil.example/x.png" }),
+        400,
+        "The photo must be an image uploaded to the portal.",
+      );
+      await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ photoUrl: "" });
+      assert.equal((await wish())?.photoUrl, null, "removed: initials instead");
+    } finally {
+      assert.equal((await api("remove", ["FamilyMember", added.body.id], { token: TOKENS.member })).status, 204);
+    }
+  });
 });
 
 describe("Blood Help Network: donors, requests, matching, confirmation and admin verification", () => {
@@ -1879,13 +1922,13 @@ describe("member details: marital status (family form, add member) and education
     pincode: "452001",
     nativeVillage: "Borawan",
   };
-  test("a family member keeps MARRIED / UNMARRIED; anything else is refused", async () => {
+  test("a family member keeps MARRIED / UNMARRIED / SINGLE; anything else is refused", async () => {
     assertError(
       await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
         familyId: FAMILY1,
         name: "Bad Status",
         relationship: "Son",
-        maritalStatus: "SINGLE",
+        maritalStatus: "DIVORCED",
       }),
       400,
       /maritalStatus/,
@@ -1901,6 +1944,9 @@ describe("member details: marital status (family form, add member) and education
     assert.deepEqual([added.body.maritalStatus, added.body.status], ["UNMARRIED", "ACTIVE"]);
     const edited = await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ maritalStatus: "MARRIED" });
     assert.equal(edited.body.maritalStatus, "MARRIED");
+    const single = await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ maritalStatus: "SINGLE" });
+    assert.equal(single.status, 200, JSON.stringify(single.body));
+    assert.equal(single.body.maritalStatus, "SINGLE");
     assert.equal((await api("remove", ["FamilyMember", added.body.id], { token: TOKENS.member })).status, 204);
   });
   test("student registration: the local address must be in Indore (district Indore)", async () => {
@@ -1959,7 +2005,7 @@ describe("member details: marital status (family form, add member) and education
     const upload = await api("paymentScreenshot", [], { token: TOKENS.noFamily }).attach("file", png, { filename: "pay.png", contentType: "image/png" });
     assert.equal(upload.status, 201, JSON.stringify(upload.body));
     const base = { type: "FAMILY", ...form, screenshotFileId: upload.body.fileId };
-    assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "SINGLE" }), 400, /maritalStatus/);
+    assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "DIVORCED" }), 400, /maritalStatus/);
     assertError(
       await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "UNMARRIED", bloodGroup: "C+" }),
       400,
@@ -1967,7 +2013,7 @@ describe("member details: marital status (family form, add member) and education
     );
     const sent = await api("submitRegistration", [], { token: TOKENS.noFamily }).send({
       ...base,
-      maritalStatus: "UNMARRIED",
+      maritalStatus: "SINGLE",
       education: "ignored for a family",
       bloodGroup: "B+",
     });
@@ -1975,12 +2021,12 @@ describe("member details: marital status (family form, add member) and education
     const mine = await api("myRegistrations", [], { token: TOKENS.noFamily });
     assert.equal(mine.status, 200);
     const own = mine.body.registrations.find((row) => row.type === "FAMILY");
-    assert.equal(own.form.maritalStatus, "UNMARRIED");
+    assert.equal(own.form.maritalStatus, "SINGLE");
     assert.equal(own.form.bloodGroup, "B+", "the blood group comes back for a correction");
     const [row] = await query("SELECT members_data, blood_group FROM applications WHERE user_id = ?", [IDS.noFamilyUser]);
     assert.equal(row.blood_group, "B+");
     const head = (typeof row.members_data === "string" ? JSON.parse(row.members_data) : row.members_data)[0];
-    assert.equal(head.maritalStatus, "UNMARRIED");
+    assert.equal(head.maritalStatus, "SINGLE");
   });
 });
 

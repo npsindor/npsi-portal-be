@@ -81,10 +81,11 @@ test("members without birth date or gender, inactive members and future birth da
   assert.equal(evaluateMember(member({ dob: date("2030-01-01") }), DEFAULT_SETTINGS, TODAY).reason, "NO_DOB");
 });
 
-test("a member marked MARRIED is not offered Shagun Bandhan; unmarried or not yet given still is", () => {
+test("a member marked MARRIED is not offered Shagun Bandhan; unmarried, single or not yet given still is", () => {
   const married = evaluateMember(member({ maritalStatus: "MARRIED" }), DEFAULT_SETTINGS, TODAY);
   assert.deepEqual([married.eligible, married.reason], [false, "MARRIED"]);
   assert.equal(evaluateMember(member({ maritalStatus: "UNMARRIED" }), DEFAULT_SETTINGS, TODAY).eligible, true);
+  assert.equal(evaluateMember(member({ maritalStatus: "SINGLE" }), DEFAULT_SETTINGS, TODAY).eligible, true);
   assert.equal(evaluateMember(member({ maritalStatus: null }), DEFAULT_SETTINGS, TODAY).eligible, true);
   assert.deepEqual([eligibilityError("MARRIED").getStatus(), eligibilityError("MARRIED").getResponse()], [400, { error: "SAGUN_MEMBER_MARRIED" }]);
 });

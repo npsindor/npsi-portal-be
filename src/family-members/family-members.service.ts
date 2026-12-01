@@ -9,6 +9,7 @@ import { parseDate } from "../common/utils/dates.js";
 import { assertNoMarkup } from "../common/utils/markup.js";
 import { isHeadRelationship, memberIdPrefix, nextMemberIds } from "../common/utils/member-ids.js";
 import { pick } from "../common/utils/objects.js";
+import { OWN_UPLOAD_URL } from "../common/utils/uploads.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { MembershipRepository } from "../membership/membership.repository.js";
@@ -32,7 +33,19 @@ const MEMBER_FIELDS = [
   "companyName",
   "maritalStatus",
   "address",
+  "photoUrl",
 ] as const;
+
+// A member's photo (the family's own card and the home page birthday wishes) is an image uploaded to the portal
+// (POST /uploads), never an outside link. "" removes it. A photo the record already has may be sent back unchanged.
+export const PHOTO_NOT_UPLOADED = "The photo must be an image uploaded to the portal.";
+const memberPhoto = (value: string | null | undefined, current: string | null = null): string | null | undefined => {
+  if (value === undefined) return undefined;
+  const url = (value || "").trim();
+  if (!url) return null;
+  if (url !== current && !OWN_UPLOAD_URL.test(url)) throw new ApiError(400, PHOTO_NOT_UPLOADED);
+  return url;
+};
 
 export const MEMBER_ELSEWHERE =
   "This mobile number or email already belongs to an active member of another family. To move them into your family, send a transfer request instead.";
@@ -87,6 +100,7 @@ export class FamilyMembersService {
       if (!ownFamilyId || dto.familyId !== ownFamilyId) throw new ApiError(403, "You can only add members to your own family.");
       input = { ...pick(dto, MEMBER_FIELDS), familyId: ownFamilyId } as CreateFamilyMemberDto;
       assertNoMarkup(input);
+      input.photoUrl = memberPhoto(input.photoUrl);
       if (educationNotAllowed(input.relationship, input.education)) throw new ApiError(400, EDUCATION_FROM_8TH);
       if (impliesMarried(input.relationship)) input.maritalStatus = "MARRIED";
       await this.assertContactsFree(ownFamilyId, input, null);
@@ -135,6 +149,7 @@ export class FamilyMembersService {
       if (!member || member.familyId !== ownFamilyId) throw new ApiError(403, "You can only update members of your own family.");
       input = pick(dto, MEMBER_FIELDS);
       assertNoMarkup(input);
+      input.photoUrl = memberPhoto(input.photoUrl, member.photoUrl);
       if (isHeadRelationship(member.relationship) && input.relationship !== undefined && !isHeadRelationship(input.relationship))
         throw new ApiError(403, HEAD_STAYS_HEAD);
       // Checked when the education or relationship changes (an older record keeps what it had until then).
