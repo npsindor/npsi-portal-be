@@ -1375,13 +1375,16 @@ describe("home page: family heads carousel and today's birthdays (registered fam
     assert.equal(on.status, 200, JSON.stringify(on.body));
     assert.equal(on.body.showOnHome, true);
   });
-  test("heads: name, village and photo only; birthdays: today's adult members, no dates or ids", async () => {
+  test("heads: name, village and photo only; birthdays: every member whose birthday is today (any age), no dates or ids", async () => {
     const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
     const adult = `1990-${today.md}`;
     const child = `${new Date().getFullYear() - 5}-${today.md}`;
     await query(
-      "INSERT INTO family_members (id, family_id, name, relationship, dob, status) VALUES ('bd-adult', ?, 'Birthday Adult', 'Brother', ?, 'ACTIVE'), ('bd-child', ?, 'Birthday Child', 'Son', ?, 'ACTIVE')",
-      [FAMILY1, adult, FAMILY1, child],
+      `INSERT INTO family_members (id, family_id, name, relationship, dob, status) VALUES
+        ('bd-adult', ?, 'Birthday Adult', 'Brother', ?, 'ACTIVE'), ('bd-child', ?, 'Birthday Child', 'Son', ?, 'ACTIVE'),
+        ('bd-pending', ?, 'Birthday Pending', 'Daughter', ?, 'PENDING'), ('bd-gone', ?, 'Birthday Inactive', 'Son', ?, 'INACTIVE'),
+        ('bd-copy', ?, 'Birthday  Child', 'Son', ?, 'PENDING'), ('bd-elsewhere', ?, 'birthday adult', 'Daughter-in-law', ?, 'ACTIVE')`,
+      [FAMILY1, adult, FAMILY1, child, FAMILY1, child, FAMILY1, adult, FAMILY1, child, FAMILY2, adult],
     );
     try {
       const heads = await api("homeFamilyHeads");
@@ -1391,16 +1394,18 @@ describe("home page: family heads carousel and today's birthdays (registered fam
       const birthdays = (await api("homeBirthdays")).body;
       assert.deepEqual(
         birthdays.map((b) => b.name).filter((name) => name.startsWith("Birthday")),
-        ["Birthday Adult"],
-        "a child's birthday is never published",
+        ["Birthday Adult", "Birthday Child", "Birthday Pending"],
+        "every member whose birthday is today (a child, a member the family added) once each; not an inactive one",
       );
+      assert.equal(birthdays.find((b) => b.name === "Birthday Child").id, "bd-child", "of two copies of one person, the active one is wished");
+      assert.equal(birthdays.filter((b) => b.name.toLowerCase() === "birthday adult").length, 1, "the same person in two families is wished once");
       assert.deepEqual(Object.keys(birthdays[0]).sort(), ["id", "name", "photoUrl", "place"]);
       await api("update", ["Family", IDS.family1], { token: TOKENS.admin }).send({ showOnHome: false });
       assert.ok(!(await api("homeBirthdays")).body.some((b) => b.name === "Birthday Adult"), "a hidden family's birthdays are not shown");
       assert.equal((await api("homeFamilyHeads")).body.length, heads.body.length - 1);
     } finally {
       await api("update", ["Family", IDS.family1], { token: TOKENS.admin }).send({ showOnHome: true });
-      await query("DELETE FROM family_members WHERE id IN ('bd-adult', 'bd-child')");
+      await query("DELETE FROM family_members WHERE id IN ('bd-adult', 'bd-child', 'bd-pending', 'bd-gone', 'bd-copy', 'bd-elsewhere')");
       await query("UPDATE families SET member_count = (SELECT COUNT(*) FROM family_members WHERE family_id = ?) WHERE family_id = ?", [FAMILY1, FAMILY1]);
     }
   });
