@@ -61,6 +61,7 @@ const v1 = {
   editRegistrationPayment: (id) => ["PATCH", `/api/v1/registration-payments/${id}`],
   deleteRegistrationPayment: (id) => ["DELETE", `/api/v1/registration-payments/${id}`],
   myFeedback: () => ["GET", "/api/v1/me/feedback"],
+  publicFeedback: () => ["POST", "/api/v1/feedback/public"],
   myEventRegistrations: () => ["GET", "/api/v1/me/event-registrations"],
   myTransferRequests: () => ["GET", "/api/v1/me/transfer-requests"],
   siteVisibility: () => ["GET", "/api/v1/site-visibility"],

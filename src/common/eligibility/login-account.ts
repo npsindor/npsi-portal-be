@@ -58,16 +58,28 @@ const applicationStatus = (status: string | null | undefined): AccountStatus | n
   return "PENDING";
 };
 
+// The account's mobile (last 10 digits), only when it was confirmed by OTP (registration by mobile, or a verified
+// mobile change).
+export const verifiedPhone = (user: UserRow): string | null => {
+  const phone = user.phoneVerified
+    ? String(user.phone || "")
+        .replace(/\D/g, "")
+        .slice(-10)
+    : "";
+  return phone.length === 10 ? phone : null;
+};
+
 export async function loginAccount(db: Db, user: UserRow): Promise<LoginAccount> {
   const email = user.email?.trim() || null;
+  const phone = verifiedPhone(user);
   const byEmail = <T>(clause: T) => (email ? [clause] : []);
   const [families, members, applications, students, studentApplications] = await Promise.all([
     db.family.findMany({ where: { OR: [{ ownerUserId: user.id }, ...byEmail({ email })] }, select: { familyId: true, status: true } }),
-    // Only members an admin approved (ACTIVE) speak for an account: a member a head added on their own (PENDING) must not
-    // change another person's account, and administrators are never tied to a family through a member record.
-    email && user.role !== "admin"
+    // An ACTIVE member record with the account's email or verified mobile ties the account to that family; administrators
+    // are never tied to a family through a member record.
+    (email || phone) && user.role !== "admin"
       ? db.familyMember.findMany({
-          where: { email, status: { in: ["ACTIVE", "Active", "APPROVED"] } },
+          where: { OR: [...byEmail({ email }), ...(phone ? [{ mobileDigits: phone }] : [])], status: { in: ["ACTIVE", "Active", "APPROVED"] } },
           select: { familyId: true, status: true, family: { select: { status: true } } },
         })
       : [],

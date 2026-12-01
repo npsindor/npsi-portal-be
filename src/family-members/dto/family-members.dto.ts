@@ -5,7 +5,8 @@ import { ListQueryDto, orderValues } from "../../common/dto/list-query.dto.js";
 import { OptionalBirthDate, OptionalChoice, OptionalEmail, OptionalText, RequiredText } from "../../common/validation/fields.js";
 
 export const FAMILY_MEMBER_STATUSES = ["PENDING", "ACTIVE", "INACTIVE"] as const;
-export const MARITAL_STATUSES = ["MARRIED", "UNMARRIED"] as const;
+// SINGLE is "not married" like UNMARRIED (Shagun Bandhan stays open to them); only MARRIED closes it.
+export const MARITAL_STATUSES = ["MARRIED", "UNMARRIED", "SINGLE"] as const;
 
 export class CreateFamilyMemberDto {
   @RequiredText("Family id is required.", 64)

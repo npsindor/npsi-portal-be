@@ -178,6 +178,7 @@ export const feedbackRow = (overrides: Partial<Models.Feedback> = {}): Models.Fe
   internalNote: null,
   archived: false,
   submittedDate: null,
+  submitterIp: null,
   createdAt: AT,
   updatedAt: AT,
   ...overrides,

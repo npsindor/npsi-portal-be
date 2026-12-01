@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { verifiedPhone } from "../common/eligibility/login-account.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { type EventRegistrationVo, toEventRegistrationVo } from "../event-registrations/vo/event-registrations.vo.js";
 import { toFamilyVo } from "../families/vo/families.vo.js";
@@ -23,8 +24,8 @@ export class MeService {
     let family = await this.repo.activeFamilyOwnedBy(user.id);
     if (!family && user.email) family = await this.repo.activeFamilyByEmail(user.email);
     // Administrators are never linked to a family through a member record.
-    if (!family && user.email && user.role !== "admin") {
-      const familyId = await this.repo.memberFamilyIdByEmail(user.email);
+    if (!family && user.role !== "admin") {
+      const familyId = await this.repo.memberFamilyId(user.email, verifiedPhone(user));
       if (familyId) family = await this.repo.familyByFamilyId(familyId);
     }
     const members = family?.familyId ? await this.repo.membersOfFamily(family.familyId) : [];

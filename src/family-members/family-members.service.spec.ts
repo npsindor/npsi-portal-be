@@ -26,10 +26,45 @@ const build = (accounts?: FakeAccountRecords) => {
 describe("FamilyMembersService", () => {
   test("members add to their own family only, with the form's fields", async () => {
     const { service } = build();
-    const created = await service.create({ familyId: FAM, name: "Kid", relationship: "Son", dob: "2015-03-04", photoUrl: "/x.png" }, member());
-    assert.deepEqual([created.membershipId, created.familyId, created.dob, created.photoUrl], ["NPSI-MEB-00000104", FAM, "2015-03-04", null]);
+    const created = await service.create({ familyId: FAM, name: "Kid", relationship: "Son", dob: "2015-03-04", status: "INACTIVE" }, member());
+    assert.deepEqual([created.membershipId, created.familyId, created.dob, created.status], ["NPSI-MEB-00000104", FAM, "2015-03-04", "ACTIVE"]);
     await rejectsWith(service.create({ familyId: "OTHER", name: "X", relationship: "Son" }, member()), 403, "You can only add members to your own family.");
     await rejectsWith(service.create({ familyId: FAM, name: "<b>", relationship: "Son" }, member()), 400, 'The "name" field cannot contain < or > characters.');
+  });
+  test("members give a family member a photo uploaded to the portal (shown on the card and the birthday wishes); never an outside link", async () => {
+    const { service } = build();
+    const photo = "https://api.npsindore.org/uploads/8a36a244-c5f8-4068-91ea-127a7857679f.jpg";
+    const created = await service.create({ familyId: FAM, name: "Neha", relationship: "Daughter", photoUrl: ` ${photo} ` }, member());
+    assert.equal(created.photoUrl, photo);
+    for (const photoUrl of ["/x.png", "https://evil.example/a.jpg", "javascript:alert(1)", "https://api.npsindore.org/uploads/../secret.jpg"])
+      await rejectsWith(
+        service.create({ familyId: FAM, name: "X", relationship: "Son", photoUrl }, member()),
+        400,
+        "The photo must be an image uploaded to the portal.",
+      );
+    // Change it, remove it ("" clears), and an older photo sent back unchanged is kept.
+    const other = "http://localhost:4001/uploads/1f0e4b0a-2c3d-4e5f-8a9b-0c1d2e3f4a5b.png";
+    assert.equal((await service.update(created.id, { photoUrl: other }, member())).photoUrl, other);
+    await rejectsWith(
+      service.update(created.id, { photoUrl: "https://evil.example/a.jpg" }, member()),
+      400,
+      "The photo must be an image uploaded to the portal.",
+    );
+    assert.equal((await service.update(created.id, { photoUrl: "" }, member())).photoUrl, null);
+    const { service: legacy, repo } = build();
+    repo.stored.push(familyMemberRow({ id: "m-old", familyId: FAM, photoUrl: "/legacy/photo.jpg" }));
+    assert.equal((await legacy.update("m-old", { name: "Renamed", photoUrl: "/legacy/photo.jpg" }, member())).photoUrl, "/legacy/photo.jpg");
+    // A form that doesn't send the photo leaves it as it is.
+    assert.equal((await legacy.update("m-old", { name: "Again" }, member())).photoUrl, "/legacy/photo.jpg");
+  });
+  test("marital status: Single is kept like Unmarried; a spouse, father or mother is always Married", async () => {
+    const { service } = build();
+    const single = await service.create({ familyId: FAM, name: "Mohan", relationship: "Brother", dob: "1995-01-01", maritalStatus: "SINGLE" }, member());
+    assert.equal(single.maritalStatus, "SINGLE");
+    assert.equal((await service.update(single.id, { maritalStatus: "UNMARRIED" }, member())).maritalStatus, "UNMARRIED");
+    assert.equal((await service.update(single.id, { maritalStatus: "SINGLE" }, member())).maritalStatus, "SINGLE");
+    const wife = await service.create({ familyId: FAM, name: "Sita", relationship: "Spouse", maritalStatus: "SINGLE" }, member());
+    assert.equal(wife.maritalStatus, "MARRIED");
   });
   test("a registered family's new member is ACTIVE at once (no admin approval); the client can't set the status", async () => {
     const { service, repo } = build();
@@ -52,13 +87,13 @@ describe("FamilyMembersService", () => {
       "a head can't change status either way",
     );
   });
-  test("a new mobile or email keeps the member ACTIVE, unless the email is already another person's login", async () => {
+  test("a new mobile or email keeps the member ACTIVE, also when it is already someone's login", async () => {
     const { service } = build({ users: [{ id: "u-someone", email: "someone@example.com", role: "user" }] });
     assert.equal((await service.update("m-own", { email: "SON@example.com", mobile: "+91 90000 00001" }, member())).status, "ACTIVE", "same contact");
     assert.equal((await service.update("m-own", { mobile: "9000000099", email: "new@example.com" }, member())).status, "ACTIVE");
-    assert.equal((await service.update("m-own", { email: "someone@example.com" }, member())).status, "PENDING", "someone else's login waits for an admin");
+    assert.equal((await service.update("m-own", { email: "someone@example.com" }, member())).status, "ACTIVE", "that login joins this family");
   });
-  test("adding a member with the email of someone else's login waits for an admin; the head's own email doesn't", async () => {
+  test("adding a member whose email is already a login is ACTIVE at once, like any other member", async () => {
     const { service } = build({
       users: [
         { id: "u-someone", email: "someone@example.com", role: "user" },
@@ -67,7 +102,7 @@ describe("FamilyMembersService", () => {
     });
     const add = (email: string) =>
       service.create({ familyId: FAM, name: "Someone", relationship: "Brother", email }, user({ id: "u-m", email: "me@example.com" }));
-    assert.equal((await add("Someone@Example.com")).status, "PENDING");
+    assert.equal((await add("Someone@Example.com")).status, "ACTIVE");
     assert.equal((await add("me@example.com")).status, "ACTIVE");
   });
   test("a head can't add an active member of another family (that is a transfer) or an administrator's email", async () => {

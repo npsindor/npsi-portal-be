@@ -12,6 +12,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { ClientIp } from "../common/decorators/client-ip.decorator.js";
 import { CurrentUser } from "../common/decorators/current-user.decorator.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
 import { AdminGuard, UserGuard } from "../common/guards/auth.guards.js";
@@ -29,7 +30,7 @@ export class FeedbackController {
 
   @Get()
   @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "List feedback", description: "Admin only." })
+  @ApiOperation({ summary: "List feedback", description: "Admin only. Includes the IP address each was sent from (`submitterIp`)." })
   @ApiOkResponse({ type: FeedbackVo, isArray: true })
   @ApiBadRequestResponse({ type: ErrorVo, description: "Invalid order, limit or filter" })
   @ApiUnauthorizedResponse({ type: ErrorVo })
@@ -42,8 +43,8 @@ export class FeedbackController {
   @ApiOperation({ summary: "Public Contact Us / Feedback message", description: "No login; reCAPTCHA and rate limit. Reaches Admin → Feedback." })
   @ApiCreatedResponse({ description: "{ reference: 'FB-…' }" })
   @ApiBadRequestResponse({ type: ErrorVo })
-  createPublic(@Body() body: PublicMessageDto): Promise<{ reference: string }> {
-    return this.feedback.createPublic(body);
+  createPublic(@Body() body: PublicMessageDto, @ClientIp() ip: string | null): Promise<{ reference: string }> {
+    return this.feedback.createPublic(body, ip);
   }
 
   @Post()
@@ -52,8 +53,8 @@ export class FeedbackController {
   @ApiCreatedResponse({ type: FeedbackVo })
   @ApiBadRequestResponse({ type: ErrorVo })
   @ApiUnauthorizedResponse({ type: ErrorVo })
-  create(@Body() body: CreateFeedbackDto, @CurrentUser() user: UserRow): Promise<FeedbackVo> {
-    return this.feedback.create(body, user);
+  create(@Body() body: CreateFeedbackDto, @CurrentUser() user: UserRow, @ClientIp() ip: string | null): Promise<FeedbackVo> {
+    return this.feedback.create(body, user, ip);
   }
 
   @Patch(":id")

@@ -20,6 +20,13 @@ export class FeedbackVo {
   @ApiProperty({ type: "string", nullable: true }) internalNote!: string | null;
   @ApiProperty({ type: "boolean" }) archived!: boolean;
   @ApiProperty({ type: "string", format: "date-time", nullable: true }) submittedDate!: Date | null;
+  @ApiProperty({
+    type: "string",
+    nullable: true,
+    required: false,
+    description: "IP address the feedback was sent from. Admin responses only; null for feedback sent before it was recorded.",
+  })
+  submitterIp?: string | null;
   @ApiProperty({ type: "string", format: "date-time" }) createdAt!: Date;
   @ApiProperty({ type: "string", format: "date-time" }) updatedAt!: Date;
 }
@@ -46,3 +53,6 @@ export const toFeedbackVo = (row: Feedback): FeedbackVo => ({
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
+
+// What admins get: the same plus the IP address it was sent from. Members (their own "my feedback") never get it.
+export const toAdminFeedbackVo = (row: Feedback): FeedbackVo => ({ ...toFeedbackVo(row), submitterIp: row.submitterIp });

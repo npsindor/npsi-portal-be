@@ -435,6 +435,8 @@ model Feedback {
   internalNote  String?   @map("internal_note") @db.Text
   archived      Boolean   @default(false)
   submittedDate DateTime? @map("submitted_date") @db.DateTime(0)
+  // The IP address the feedback was sent from (admins only; for spotting misuse). Older rows have none.
+  submitterIp   String?   @map("submitter_ip") @db.VarChar(45)
   createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(0)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
 

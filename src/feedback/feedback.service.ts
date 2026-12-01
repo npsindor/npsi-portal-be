@@ -15,11 +15,12 @@ import { MembershipRepository } from "../membership/membership.repository.js";
 import type { CreateFeedbackDto, FeedbackListQueryDto, UpdateFeedbackDto } from "./dto/feedback.dto.js";
 import type { PublicMessageDto } from "./dto/public-message.dto.js";
 import { FeedbackRepository } from "./feedback.repository.js";
-import { type FeedbackVo, toFeedbackVo } from "./vo/feedback.vo.js";
+import { type FeedbackVo, toAdminFeedbackVo, toFeedbackVo } from "./vo/feedback.vo.js";
 
 // The fields a member chooses on the feedback form. Who sent it (name, email, family) and where it is in
 // the admin workflow (status, date) are set by the server; replies and notes are admin-only.
 const MEMBER_FIELDS = ["feedbackType", "subject", "message", "attachmentUrl", "questions", "rating"] as const;
+export const FEEDBACK_MOBILE_REQUIRED = "Mobile number is required.";
 // Survey answers are small; this stops one account storing megabytes per row.
 const MAX_QUESTIONS_JSON = 10_000;
 // Member feedback; admins reply, annotate and archive it.
@@ -32,9 +33,12 @@ export class FeedbackService {
   ) {}
 
   // Public Contact Us / Feedback message (no login, reCAPTCHA): saved as feedback for the admin, never published.
-  async createPublic(dto: PublicMessageDto): Promise<{ reference: string }> {
+  // Every feedback keeps the IP address it was sent from (submitterIp); only admins see it.
+  async createPublic(dto: PublicMessageDto, ip: string | null = null): Promise<{ reference: string }> {
     if (!(await this.recaptcha.verify(dto.recaptchaToken))) throw new ApiError(400, RECAPTCHA_FAILED);
     if (dto.kind === "CONTACT" && !dto.email && !dto.mobile) throw new ApiError(400, "Give an email or mobile number so we can reply.");
+    // "Share your feedback" always asks for a mobile number (the format is checked by the DTO).
+    if (dto.kind === "FEEDBACK" && !dto.mobile) throw new ApiError(400, FEEDBACK_MOBILE_REQUIRED);
     const input = { name: dto.name, email: dto.email, mobile: dto.mobile, category: dto.category, subject: dto.subject, message: dto.message };
     assertNoMarkup(input);
     const mobile = dto.mobile?.replace(/\D/g, "").slice(-10);
@@ -53,6 +57,7 @@ export class FeedbackService {
           questions: { source: "PUBLIC_WEBSITE", kind: dto.kind, category: dto.category, mobile: mobile ?? null, lang: dto.lang ?? "en" },
           status: "Submitted",
           submittedDate: new Date(),
+          submitterIp: ip,
         }),
     );
     return { reference: row.feedbackId as string };
@@ -60,17 +65,17 @@ export class FeedbackService {
 
   async list(query: FeedbackListQueryDto): Promise<FeedbackVo[]> {
     const rows = await this.repo.list({}, toOrderBy(query.order ?? "-createdAt"), query.limit ?? DEFAULT_LIMIT, query.offset);
-    return rows.map(toFeedbackVo);
+    return rows.map(toAdminFeedbackVo);
   }
 
-  async create(dto: CreateFeedbackDto, user: UserRow): Promise<FeedbackVo> {
+  async create(dto: CreateFeedbackDto, user: UserRow, ip: string | null = null): Promise<FeedbackVo> {
     const input: CreateFeedbackDto = user.role === "admin" ? { ...dto } : await this.memberInput(dto, user);
     const row = await createWithDisplayId(
       "FB-",
       (prefix) => this.repo.latestDisplayIds(prefix),
-      (feedbackId) => this.repo.create({ id: randomId(), feedbackId, ...toCreateData(input) }),
+      (feedbackId) => this.repo.create({ id: randomId(), feedbackId, ...toCreateData(input), submitterIp: ip }),
     );
-    return toFeedbackVo(row);
+    return user.role === "admin" ? toAdminFeedbackVo(row) : toFeedbackVo(row);
   }
 
   // A member's feedback is always filed as themselves (so it shows in their own "my feedback" list,
@@ -95,7 +100,7 @@ export class FeedbackService {
   async update(id: string, dto: UpdateFeedbackDto): Promise<FeedbackVo> {
     const row = await this.repo.update(id, toUpdateData(dto));
     if (!row) throw new ApiError(404, "Record not found");
-    return toFeedbackVo(row);
+    return toAdminFeedbackVo(row);
   }
 
   remove(id: string): Promise<void> {

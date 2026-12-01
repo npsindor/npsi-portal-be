@@ -18,6 +18,12 @@ describe("loginAccount: the portal comes from the registration records", () => {
     const member = await resolve({ members: [{ email: "member@example.com", familyId: "F2", status: "ACTIVE", family: { status: "SUSPENDED" } }] });
     assert.deepEqual([member.type, member.status], ["FAMILY", "SUSPENDED"], "a member is only as active as the family");
   });
+  test("an ACTIVE member with the account's verified mobile makes a Family Member account; an unverified one does not", async () => {
+    const records = { members: [{ mobileDigits: "9100000007", familyId: "F3", status: "ACTIVE", family: { status: "ACTIVE" } }] };
+    const verified = await resolve(records, user({ id: "u-7", email: null, phone: "+91 91000 00007", phoneVerified: true }));
+    assert.deepEqual([verified.type, verified.familyId], ["FAMILY", "F3"]);
+    assert.equal((await resolve(records, user({ id: "u-7", email: null, phone: "9100000007", phoneVerified: false }))).type, "NONE");
+  });
   test("student record by user id or email makes a Student account; a TRANSFERRED one does not", async () => {
     assert.equal((await resolve({ students: [{ userId: "u-1", studentId: "S1", status: "ACTIVE" }] })).type, "STUDENT");
     assert.equal((await resolve({ students: [{ email: "member@example.com", studentId: "S1", status: "ACTIVE" }] })).studentId, "S1");

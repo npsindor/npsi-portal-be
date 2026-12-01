@@ -1,3 +1,5 @@
+import { MARITAL_STATUSES } from "../family-members/dto/family-members.dto.js";
+
 // The members listed on a family application (`membersData`), whatever shape
 // older forms stored them in: an array, a JSON string, or { items | data: [...] }.
 export interface ApplicationMember {
@@ -34,10 +36,10 @@ export const applicationMembers = (value: unknown): ApplicationMember[] => {
 // Text fields as stored: trimmed, empty as null.
 export const text = (value: unknown): string | null => (typeof value === "string" || typeof value === "number" ? String(value).trim() || null : null);
 
-// MARRIED / UNMARRIED as stored on a member; anything else is left empty.
+// MARRIED / UNMARRIED / SINGLE as stored on a member; anything else is left empty.
 export const maritalStatus = (value: unknown): string | null => {
   const status = text(value)?.toUpperCase() ?? null;
-  return status === "MARRIED" || status === "UNMARRIED" ? status : null;
+  return (MARITAL_STATUSES as readonly string[]).includes(status ?? "") ? status : null;
 };
 
 // A "YYYY-MM-DD" date of birth, or null.

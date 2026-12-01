@@ -564,6 +564,23 @@ describe("entities: list", () => {
   });
 });
 
+describe("public Contact Us / Share your feedback", () => {
+  const base = { name: "Visitor", category: "Suggestion", message: "A useful suggestion for the site.", consent: true, lang: "en" };
+  test("Share your feedback needs a valid mobile number; Contact Us needs an email or a mobile", async () => {
+    assertError(await api("publicFeedback").send({ ...base, kind: "FEEDBACK" }), 400, "Mobile number is required.");
+    assertError(await api("publicFeedback").send({ ...base, kind: "FEEDBACK", email: "v@test.local" }), 400, "Mobile number is required.");
+    assertError(await api("publicFeedback").send({ ...base, kind: "FEEDBACK", mobile: "12345" }), 400, "Enter a valid 10-digit mobile number.");
+    const sent = await api("publicFeedback").send({ ...base, kind: "FEEDBACK", mobile: "+91 9876543210" });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.match(sent.body.reference, /^FB-\d+$/);
+    const [row] = await query("SELECT message, questions FROM feedback WHERE feedback_id = ?", [sent.body.reference]);
+    assert.match(row.message, /Mobile: 9876543210$/);
+    assertError(await api("publicFeedback").send({ ...base, kind: "CONTACT" }), 400, "Give an email or mobile number so we can reply.");
+    assert.equal((await api("publicFeedback").send({ ...base, kind: "CONTACT", email: "v@test.local" })).status, 201);
+    await query("DELETE FROM feedback WHERE member_name = 'Visitor'");
+  });
+});
+
 describe("entities: create", () => {
   test("admin-only entity: 401 anonymous, 403 member, 201 admin", async () => {
     assertError(await api("create", ["Announcement"]).send({ title: "T", body: "B" }), 401, "Authentication required.");
@@ -726,12 +743,16 @@ describe("entities: create", () => {
       403,
       "You can only add members to your own family.",
     );
+    assertError(
+      await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Kid", relationship: "Son", photoUrl: "http://x/y.png" }),
+      400,
+      "The photo must be an image uploaded to the portal.",
+    );
     const res = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Kid",
       relationship: "Son",
       status: "INACTIVE",
-      photoUrl: "http://x/y.png",
       membershipId: "CLIENT",
     });
     assert.equal(res.status, 201);
@@ -754,7 +775,7 @@ describe("entities: create", () => {
     );
     assertError(await api("create", ["Feedback"], { token: TOKENS.member }).send({ memberName: "M", rating: 99999 }), 400, "Rating must be between 1 and 5.");
     // Who sent it and its workflow state come from the session and the server, not the request.
-    const res = await api("create", ["Feedback"], { token: TOKENS.member }).send({
+    const res = await api("create", ["Feedback"], { token: TOKENS.member, ip: "203.0.113.9" }).send({
       memberName: "M",
       message: "Hi",
       email: "other@test.local",
@@ -770,6 +791,17 @@ describe("entities: create", () => {
     assert.equal(res.body.familyId, FAMILY1);
     assert.equal(res.body.status, "Submitted");
     assert.notEqual(res.body.submittedDate, "2020-01-01T00:00:00.000Z");
+    // The address it came from (through the proxy's X-Forwarded-For) is kept for admins; the member never gets it back.
+    assert.equal("submitterIp" in res.body, false);
+    assert.equal(
+      (await api("myFeedback", [], { token: TOKENS.member })).body.some((f) => "submitterIp" in f),
+      false,
+    );
+    const listed = (await api("list", ["Feedback"], { token: TOKENS.admin })).body;
+    assert.equal(listed.find((f) => f.id === res.body.id).submitterIp, "203.0.113.9");
+    assert.equal(listed.find((f) => f.feedbackId === "FB-000001").submitterIp, null, "older feedback has no address");
+    const patched = await api("update", ["Feedback", res.body.id], { token: TOKENS.admin }).send({ submitterIp: "1.1.1.1", status: "In Review" });
+    assert.equal(patched.body.submitterIp, "203.0.113.9", "an admin can't change the recorded address");
   });
   test("event registration: ownership, event lookup and server-side fees", async () => {
     const base = { registrationId: "REG-1", eventId: IDS.event, familyId: FAMILY1, memberIds: [IDS.member1], totalFee: 0, paymentStatus: "SUCCESS" };
@@ -1217,7 +1249,7 @@ describe("email checks ignore case; students are recognised by their login email
       email: " NoFamily@Test.Local ",
     });
     assert.equal(other.status, 201, JSON.stringify(other.body));
-    assert.deepEqual([other.body.email, other.body.status], ["nofamily@test.local", "PENDING"], "stored lower-case; someone else's login waits for an admin");
+    assert.deepEqual([other.body.email, other.body.status], ["nofamily@test.local", "ACTIVE"], "stored lower-case; that login joins the family");
     assert.equal((await api("remove", ["FamilyMember", other.body.id], { token: TOKENS.member })).status, 204);
   });
   test("an active student whose record has no user id is a registered member through their login email (room hunting, Sehat Saathi)", async () => {
@@ -1370,6 +1402,45 @@ describe("home page: family heads carousel and today's birthdays (registered fam
       await api("update", ["Family", IDS.family1], { token: TOKENS.admin }).send({ showOnHome: true });
       await query("DELETE FROM family_members WHERE id IN ('bd-adult', 'bd-child')");
       await query("UPDATE families SET member_count = (SELECT COUNT(*) FROM family_members WHERE family_id = ?) WHERE family_id = ?", [FAMILY1, FAMILY1]);
+    }
+  });
+  test("the photo a family uploads for a member (Add / Edit Member) is the one on their birthday wishes", async () => {
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const upload = async () => {
+      const res = await api("upload", [], { token: TOKENS.member }).attach("file", png, { filename: "member.png", contentType: "image/png" });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return res.body.fileUrl;
+    };
+    const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
+    const first = await upload();
+    const added = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
+      familyId: FAMILY1,
+      name: "Photo Birthday",
+      relationship: "Sister",
+      dob: `1992-${today.md}`,
+      photoUrl: first,
+    });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    try {
+      assert.equal(added.body.photoUrl, first);
+      const wish = async () => (await api("homeBirthdays")).body.find((b) => b.name === "Photo Birthday");
+      assert.equal((await wish())?.photoUrl, first, "the uploaded photo is on today's birthday wishes");
+      const second = await upload();
+      const edited = await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ photoUrl: second });
+      assert.equal(edited.status, 200, JSON.stringify(edited.body));
+      assert.equal((await wish())?.photoUrl, second, "a changed photo replaces it");
+      assertError(
+        await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ photoUrl: "https://evil.example/x.png" }),
+        400,
+        "The photo must be an image uploaded to the portal.",
+      );
+      await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ photoUrl: "" });
+      assert.equal((await wish())?.photoUrl, null, "removed: initials instead");
+    } finally {
+      assert.equal((await api("remove", ["FamilyMember", added.body.id], { token: TOKENS.member })).status, 204);
     }
   });
 });
@@ -1868,13 +1939,13 @@ describe("member details: marital status (family form, add member) and education
     pincode: "452001",
     nativeVillage: "Borawan",
   };
-  test("a family member keeps MARRIED / UNMARRIED; anything else is refused", async () => {
+  test("a family member keeps MARRIED / UNMARRIED / SINGLE; anything else is refused", async () => {
     assertError(
       await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
         familyId: FAMILY1,
         name: "Bad Status",
         relationship: "Son",
-        maritalStatus: "SINGLE",
+        maritalStatus: "DIVORCED",
       }),
       400,
       /maritalStatus/,
@@ -1890,6 +1961,9 @@ describe("member details: marital status (family form, add member) and education
     assert.deepEqual([added.body.maritalStatus, added.body.status], ["UNMARRIED", "ACTIVE"]);
     const edited = await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ maritalStatus: "MARRIED" });
     assert.equal(edited.body.maritalStatus, "MARRIED");
+    const single = await api("update", ["FamilyMember", added.body.id], { token: TOKENS.member }).send({ maritalStatus: "SINGLE" });
+    assert.equal(single.status, 200, JSON.stringify(single.body));
+    assert.equal(single.body.maritalStatus, "SINGLE");
     assert.equal((await api("remove", ["FamilyMember", added.body.id], { token: TOKENS.member })).status, 204);
   });
   test("student registration: the local address must be in Indore (district Indore)", async () => {
@@ -1917,7 +1991,7 @@ describe("member details: marital status (family form, add member) and education
       await query("DELETE FROM student_applications WHERE id = 'sa-contract-1'");
     }
   });
-  test("a member with the email of someone else's login waits for an administrator", async () => {
+  test("a member with the email of someone else's login is ACTIVE at once", async () => {
     const res = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Other Login",
@@ -1925,7 +1999,7 @@ describe("member details: marital status (family form, add member) and education
       email: "nofamily@test.local",
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal(res.body.status, "PENDING");
+    assert.equal(res.body.status, "ACTIVE");
     assert.equal((await api("remove", ["FamilyMember", res.body.id], { token: TOKENS.member })).status, 204);
   });
   test("a member's school / college and company name are saved, edited by the head and shown back", async () => {
@@ -1948,7 +2022,7 @@ describe("member details: marital status (family form, add member) and education
     const upload = await api("paymentScreenshot", [], { token: TOKENS.noFamily }).attach("file", png, { filename: "pay.png", contentType: "image/png" });
     assert.equal(upload.status, 201, JSON.stringify(upload.body));
     const base = { type: "FAMILY", ...form, screenshotFileId: upload.body.fileId };
-    assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "SINGLE" }), 400, /maritalStatus/);
+    assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "DIVORCED" }), 400, /maritalStatus/);
     assertError(
       await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "UNMARRIED", bloodGroup: "C+" }),
       400,
@@ -1956,7 +2030,7 @@ describe("member details: marital status (family form, add member) and education
     );
     const sent = await api("submitRegistration", [], { token: TOKENS.noFamily }).send({
       ...base,
-      maritalStatus: "UNMARRIED",
+      maritalStatus: "SINGLE",
       education: "ignored for a family",
       bloodGroup: "B+",
     });
@@ -1964,12 +2038,12 @@ describe("member details: marital status (family form, add member) and education
     const mine = await api("myRegistrations", [], { token: TOKENS.noFamily });
     assert.equal(mine.status, 200);
     const own = mine.body.registrations.find((row) => row.type === "FAMILY");
-    assert.equal(own.form.maritalStatus, "UNMARRIED");
+    assert.equal(own.form.maritalStatus, "SINGLE");
     assert.equal(own.form.bloodGroup, "B+", "the blood group comes back for a correction");
     const [row] = await query("SELECT members_data, blood_group FROM applications WHERE user_id = ?", [IDS.noFamilyUser]);
     assert.equal(row.blood_group, "B+");
     const head = (typeof row.members_data === "string" ? JSON.parse(row.members_data) : row.members_data)[0];
-    assert.equal(head.maritalStatus, "UNMARRIED");
+    assert.equal(head.maritalStatus, "SINGLE");
   });
 });
 
@@ -2012,7 +2086,7 @@ describe("security findings (final5 report)", () => {
     // Back to the seeded address for the other suites.
     await query("UPDATE users SET email = 'nofamily@test.local' WHERE id = ?", [IDS.noFamilyUser]);
   });
-  test("22/24: a member carrying another person's verified login mobile waits for an admin; the head can't activate it", async () => {
+  test("a member carrying someone's verified login mobile is ACTIVE at once, and that login then sees the family", async () => {
     const outside = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Outside Mobile",
@@ -2020,9 +2094,9 @@ describe("security findings (final5 report)", () => {
       mobile: "9100000007",
     });
     assert.equal(outside.status, 201, JSON.stringify(outside.body));
-    assert.equal(outside.body.status, "PENDING", "the no-family user's login mobile");
-    const activated = await api("update", ["FamilyMember", outside.body.id], { token: TOKENS.member }).send({ status: "ACTIVE" });
-    assert.equal(activated.body.status, "PENDING", "a head can't approve the member");
+    assert.equal(outside.body.status, "ACTIVE", "the no-family user's login mobile");
+    const mine = await api("myFamily", [], { token: TOKENS.noFamily });
+    assert.equal(mine.body.family?.familyId, FAMILY1, "the no-family login now belongs to this family");
     const child = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Own Mobile Kid",
@@ -2031,6 +2105,7 @@ describe("security findings (final5 report)", () => {
     });
     assert.equal(child.body.status, "ACTIVE", "the head's own mobile on a child is fine");
     for (const id of [outside.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
+    assert.deepEqual((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "removed again: no family");
   });
   test("30: removing a member closes its open transfer request", async () => {
     const kid = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Transfer Kid", relationship: "Son" });
