@@ -754,7 +754,7 @@ describe("entities: create", () => {
     );
     assertError(await api("create", ["Feedback"], { token: TOKENS.member }).send({ memberName: "M", rating: 99999 }), 400, "Rating must be between 1 and 5.");
     // Who sent it and its workflow state come from the session and the server, not the request.
-    const res = await api("create", ["Feedback"], { token: TOKENS.member }).send({
+    const res = await api("create", ["Feedback"], { token: TOKENS.member, ip: "203.0.113.9" }).send({
       memberName: "M",
       message: "Hi",
       email: "other@test.local",
@@ -770,6 +770,14 @@ describe("entities: create", () => {
     assert.equal(res.body.familyId, FAMILY1);
     assert.equal(res.body.status, "Submitted");
     assert.notEqual(res.body.submittedDate, "2020-01-01T00:00:00.000Z");
+    // The address it came from (through the proxy's X-Forwarded-For) is kept for admins; the member never gets it back.
+    assert.equal("submitterIp" in res.body, false);
+    assert.equal((await api("myFeedback", [], { token: TOKENS.member })).body.some((f) => "submitterIp" in f), false);
+    const listed = (await api("list", ["Feedback"], { token: TOKENS.admin })).body;
+    assert.equal(listed.find((f) => f.id === res.body.id).submitterIp, "203.0.113.9");
+    assert.equal(listed.find((f) => f.feedbackId === "FB-000001").submitterIp, null, "older feedback has no address");
+    const patched = await api("update", ["Feedback", res.body.id], { token: TOKENS.admin }).send({ submitterIp: "1.1.1.1", status: "In Review" });
+    assert.equal(patched.body.submitterIp, "203.0.113.9", "an admin can't change the recorded address");
   });
   test("event registration: ownership, event lookup and server-side fees", async () => {
     const base = { registrationId: "REG-1", eventId: IDS.event, familyId: FAMILY1, memberIds: [IDS.member1], totalFee: 0, paymentStatus: "SUCCESS" };

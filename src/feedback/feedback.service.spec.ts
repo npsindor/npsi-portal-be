@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { clientIp } from "../common/decorators/client-ip.decorator.js";
 import type { MembershipRepository } from "../membership/membership.repository.js";
 import { fakeMembership, fakeModelRepo } from "../testing/fake-repo.js";
 import { admin, as, fakeRecaptcha, rejectsWith, user } from "../testing/fakes.js";
@@ -80,5 +81,30 @@ describe("FeedbackService", () => {
     assert.deepEqual(data.questions, { source: "PUBLIC_WEBSITE", kind: "CONTACT", category: "Membership", mobile: "9876543210", lang: "en" });
     // Feedback (not an enquiry) needs no contact details.
     await build().service.createPublic({ ...message, kind: "FEEDBACK" });
+  });
+  test("the IP address it was sent from is saved with every feedback; only admins get it back", async () => {
+    const { service, repo } = build();
+    const mine = await service.create({ memberName: "M", message: "Hi" }, user(), "203.0.113.7");
+    assert.equal((repo.create.mock.calls[0].arguments[0] as Record<string, unknown>).submitterIp, "203.0.113.7");
+    assert.equal("submitterIp" in mine, false);
+    const byAdmin = await service.create({ memberName: "A" }, admin(), "2001:db8::1");
+    assert.equal(byAdmin.submitterIp, "2001:db8::1");
+    const listed = await service.list({});
+    assert.deepEqual(listed.map((row) => row.submitterIp).sort(), ["2001:db8::1", "203.0.113.7"]);
+    assert.equal((await service.update(mine.id, { status: "In Review" })).submitterIp, "203.0.113.7");
+    await service.createPublic({ kind: "FEEDBACK", name: "V", category: "Other", message: "Nice", consent: true, recaptchaToken: "t" }, "198.51.100.2");
+    assert.equal((repo.create.mock.calls[2].arguments[0] as Record<string, unknown>).submitterIp, "198.51.100.2");
+    // Without an address (tests, unusual proxies) nothing is invented.
+    await service.create({ memberName: "M" }, user());
+    assert.equal((repo.create.mock.calls[3].arguments[0] as Record<string, unknown>).submitterIp, null);
+  });
+});
+
+describe("clientIp", () => {
+  test("the client address in its usual form; anything that isn't an IP address is dropped", () => {
+    assert.equal(clientIp({ ip: "::ffff:49.36.12.5" }), "49.36.12.5");
+    assert.equal(clientIp({ ip: "49.36.12.5" }), "49.36.12.5");
+    assert.equal(clientIp({ ip: "2405:201:3009:a0b1::12" }), "2405:201:3009:a0b1::12");
+    for (const ip of [undefined, "", "unknown", "<script>", "1".repeat(50)]) assert.equal(clientIp({ ip }), null);
   });
 });

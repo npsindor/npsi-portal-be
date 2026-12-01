@@ -11948,7 +11948,7 @@
     },
     "/api/v1/feedback": {
       "get": {
-        "description": "Admin only.",
+        "description": "Admin only. Includes the IP address each was sent from (`submitterIp`).",
         "operationId": "FeedbackController_list",
         "parameters": [
           {
@@ -20444,6 +20444,11 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "submitterIp": {
+            "type": "string",
+            "nullable": true,
+            "description": "IP address the feedback was sent from. Admin responses only; null for feedback sent before it was recorded."
           },
           "createdAt": {
             "type": "string",
