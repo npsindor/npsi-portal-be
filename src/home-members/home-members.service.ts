@@ -1,9 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import { indiaDate } from "../common/validation/fields.js";
 import { PrismaService } from "../database/prisma.service.js";
-import { ageOn, byName, isBirthdayOn, isHead, MIN_BIRTHDAY_AGE } from "./home-members.rules.js";
+import { byName, isBirthdayOn, isHead } from "./home-members.rules.js";
 
-const ACTIVE = ["ACTIVE", "Active", "APPROVED"];
+// A member made inactive (removed from the family's active list) is not wished.
+const HIDDEN_MEMBER = ["INACTIVE", "Inactive", "REJECTED"];
 // Names typed with extra spaces ("Arvind   Patidar") are shown tidy.
 const tidy = (value: string | null | undefined) => (value || "").replace(/\s+/g, " ").trim();
 const tidyOrNull = (value: string | null | undefined) => tidy(value) || null;
@@ -52,21 +53,38 @@ export class HomeMembersService {
       .sort(byName);
   }
 
-  // "Today Birthday": adult ACTIVE members of the chosen families whose birthday is today (India time).
+  // "Today Birthday": every member of the chosen families whose birthday is today (India time), any age, the head or a
+  // member the family added (also one still PENDING); not a member made INACTIVE. The same person saved twice (same
+  // name and birth date, in one family or two, e.g. a daughter also added by her in-laws) is wished once.
   async birthdaysToday(today = indiaDate()) {
     const members = await this.db.familyMember.findMany({
-      where: { dob: { not: null }, status: { in: ACTIVE }, family: { status: "ACTIVE", showOnHome: true } },
+      where: {
+        dob: { not: null },
+        OR: [{ status: null }, { status: { notIn: HIDDEN_MEMBER } }],
+        family: { status: "ACTIVE", showOnHome: true },
+      },
       select: {
         id: true,
         name: true,
         dob: true,
         relationship: true,
         photoUrl: true,
+        status: true,
         family: { select: { village: true, nativePlace: true, ownerUserId: true } },
       },
-      take: 5000,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 20000,
     });
-    const todays = members.filter((member) => member.dob && isBirthdayOn(member.dob, today) && ageOn(member.dob, today) >= MIN_BIRTHDAY_AGE);
+    const seen = new Map<string, (typeof members)[number]>();
+    for (const member of members) {
+      if (!member.dob || !isBirthdayOn(member.dob, today)) continue;
+      const key = `${tidy(member.name).toLowerCase()}|${member.dob.toISOString().slice(0, 10)}`;
+      const kept = seen.get(key);
+      // Of two copies, the ACTIVE one (else the one with a photo) is kept.
+      if (!kept || (kept.status !== "ACTIVE" && member.status === "ACTIVE") || (!kept.photoUrl && member.photoUrl && kept.status === member.status))
+        seen.set(key, member);
+    }
+    const todays = [...seen.values()];
     const photos = await this.ownerPhotos(todays.filter((member) => isHead(member.relationship)).map((member) => member.family.ownerUserId));
     return todays
       .map((member) => ({

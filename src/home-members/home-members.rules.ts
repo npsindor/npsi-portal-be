@@ -1,8 +1,7 @@
 // Who appears on the public home page: the "NPS Family Heads" carousel and today's birthday wishes. Only ACTIVE
-// families an administrator switched on (families.show_on_home); birthdays only for ACTIVE adult members, so no
-// child's name and birthday is published. Neither list shows a family id, a contact or a birth year.
-
-export const MIN_BIRTHDAY_AGE = 18;
+// families an administrator switched on (families.show_on_home). Birthdays: every member of those families whose
+// birthday is today, of any age (the Sangathan's decision, December 2026), whether the head or a member the family
+// added, unless the member was made INACTIVE. Neither list shows a family id, a contact, a birth date or an age.
 
 const isoDay = (value: Date) => value.toISOString().slice(0, 10);
 
