@@ -564,6 +564,23 @@ describe("entities: list", () => {
   });
 });
 
+describe("public Contact Us / Share your feedback", () => {
+  const base = { name: "Visitor", category: "Suggestion", message: "A useful suggestion for the site.", consent: true, lang: "en" };
+  test("Share your feedback needs a valid mobile number; Contact Us needs an email or a mobile", async () => {
+    assertError(await api("publicFeedback").send({ ...base, kind: "FEEDBACK" }), 400, "Mobile number is required.");
+    assertError(await api("publicFeedback").send({ ...base, kind: "FEEDBACK", email: "v@test.local" }), 400, "Mobile number is required.");
+    assertError(await api("publicFeedback").send({ ...base, kind: "FEEDBACK", mobile: "12345" }), 400, "Enter a valid 10-digit mobile number.");
+    const sent = await api("publicFeedback").send({ ...base, kind: "FEEDBACK", mobile: "+91 9876543210" });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.match(sent.body.reference, /^FB-\d+$/);
+    const [row] = await query("SELECT message, questions FROM feedback WHERE feedback_id = ?", [sent.body.reference]);
+    assert.match(row.message, /Mobile: 9876543210$/);
+    assertError(await api("publicFeedback").send({ ...base, kind: "CONTACT" }), 400, "Give an email or mobile number so we can reply.");
+    assert.equal((await api("publicFeedback").send({ ...base, kind: "CONTACT", email: "v@test.local" })).status, 201);
+    await query("DELETE FROM feedback WHERE member_name = 'Visitor'");
+  });
+});
+
 describe("entities: create", () => {
   test("admin-only entity: 401 anonymous, 403 member, 201 admin", async () => {
     assertError(await api("create", ["Announcement"]).send({ title: "T", body: "B" }), 401, "Authentication required.");

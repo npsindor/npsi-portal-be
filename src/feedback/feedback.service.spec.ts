@@ -79,8 +79,12 @@ describe("FeedbackService", () => {
     assert.equal(data.feedbackType, "Contact enquiry · Membership");
     assert.match(String(data.message), /Mobile: 9876543210$/);
     assert.deepEqual(data.questions, { source: "PUBLIC_WEBSITE", kind: "CONTACT", category: "Membership", mobile: "9876543210", lang: "en" });
-    // Feedback (not an enquiry) needs no contact details.
-    await build().service.createPublic({ ...message, kind: "FEEDBACK" });
+    // Feedback ("Share your feedback") needs a mobile number; an email alone isn't enough.
+    await rejectsWith(build().service.createPublic({ ...message, kind: "FEEDBACK" }), 400, "Mobile number is required.");
+    await rejectsWith(build().service.createPublic({ ...message, kind: "FEEDBACK", email: "ravi@example.com" }), 400, "Mobile number is required.");
+    const feedback = build();
+    await feedback.service.createPublic({ ...message, kind: "FEEDBACK", mobile: "9876543210" });
+    assert.match(String((feedback.repo.create.mock.calls[0].arguments[0] as Record<string, unknown>).message), /Mobile: 9876543210$/);
   });
   test("the IP address it was sent from is saved with every feedback; only admins get it back", async () => {
     const { service, repo } = build();
@@ -92,7 +96,10 @@ describe("FeedbackService", () => {
     const listed = await service.list({});
     assert.deepEqual(listed.map((row) => row.submitterIp).sort(), ["2001:db8::1", "203.0.113.7"]);
     assert.equal((await service.update(mine.id, { status: "In Review" })).submitterIp, "203.0.113.7");
-    await service.createPublic({ kind: "FEEDBACK", name: "V", category: "Other", message: "Nice", consent: true, recaptchaToken: "t" }, "198.51.100.2");
+    await service.createPublic(
+      { kind: "FEEDBACK", name: "V", mobile: "9876543210", category: "Other", message: "Nice", consent: true, recaptchaToken: "t" },
+      "198.51.100.2",
+    );
     assert.equal((repo.create.mock.calls[2].arguments[0] as Record<string, unknown>).submitterIp, "198.51.100.2");
     // Without an address (tests, unusual proxies) nothing is invented.
     await service.create({ memberName: "M" }, user());

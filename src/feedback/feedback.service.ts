@@ -20,6 +20,7 @@ import { type FeedbackVo, toAdminFeedbackVo, toFeedbackVo } from "./vo/feedback.
 // The fields a member chooses on the feedback form. Who sent it (name, email, family) and where it is in
 // the admin workflow (status, date) are set by the server; replies and notes are admin-only.
 const MEMBER_FIELDS = ["feedbackType", "subject", "message", "attachmentUrl", "questions", "rating"] as const;
+export const FEEDBACK_MOBILE_REQUIRED = "Mobile number is required.";
 // Survey answers are small; this stops one account storing megabytes per row.
 const MAX_QUESTIONS_JSON = 10_000;
 // Member feedback; admins reply, annotate and archive it.
@@ -36,6 +37,8 @@ export class FeedbackService {
   async createPublic(dto: PublicMessageDto, ip: string | null = null): Promise<{ reference: string }> {
     if (!(await this.recaptcha.verify(dto.recaptchaToken))) throw new ApiError(400, RECAPTCHA_FAILED);
     if (dto.kind === "CONTACT" && !dto.email && !dto.mobile) throw new ApiError(400, "Give an email or mobile number so we can reply.");
+    // "Share your feedback" always asks for a mobile number (the format is checked by the DTO).
+    if (dto.kind === "FEEDBACK" && !dto.mobile) throw new ApiError(400, FEEDBACK_MOBILE_REQUIRED);
     const input = { name: dto.name, email: dto.email, mobile: dto.mobile, category: dto.category, subject: dto.subject, message: dto.message };
     assertNoMarkup(input);
     const mobile = dto.mobile?.replace(/\D/g, "").slice(-10);
