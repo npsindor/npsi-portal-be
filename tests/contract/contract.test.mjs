@@ -772,7 +772,10 @@ describe("entities: create", () => {
     assert.notEqual(res.body.submittedDate, "2020-01-01T00:00:00.000Z");
     // The address it came from (through the proxy's X-Forwarded-For) is kept for admins; the member never gets it back.
     assert.equal("submitterIp" in res.body, false);
-    assert.equal((await api("myFeedback", [], { token: TOKENS.member })).body.some((f) => "submitterIp" in f), false);
+    assert.equal(
+      (await api("myFeedback", [], { token: TOKENS.member })).body.some((f) => "submitterIp" in f),
+      false,
+    );
     const listed = (await api("list", ["Feedback"], { token: TOKENS.admin })).body;
     assert.equal(listed.find((f) => f.id === res.body.id).submitterIp, "203.0.113.9");
     assert.equal(listed.find((f) => f.feedbackId === "FB-000001").submitterIp, null, "older feedback has no address");
