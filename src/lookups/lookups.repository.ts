@@ -1,4 +1,6 @@
 import { Injectable } from "@nestjs/common";
+import { communityAccount } from "../common/eligibility/community-account.js";
+import type { UserRow } from "../common/session/session.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Application, StudentApplication } from "../generated/prisma/client.js";
 
@@ -24,6 +26,18 @@ export class LookupsRepository {
       where: { familyId },
       select: { familyId: true, familyName: true, headName: true, status: true, registrationDate: true },
     });
+  }
+
+  familyByCardToken(token: string): Promise<PublicFamily | null> {
+    return this.prisma.family.findFirst({
+      where: { verifyToken: token },
+      select: { familyId: true, familyName: true, headName: true, status: true, registrationDate: true },
+    });
+  }
+
+  // Whether a login belongs to an approved family or student (or is an administrator).
+  async isRegistered(user: UserRow): Promise<boolean> {
+    return (await communityAccount(this.prisma, user)) !== null;
   }
 
   memberCount(familyId: string): Promise<number> {

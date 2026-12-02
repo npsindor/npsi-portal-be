@@ -8,6 +8,10 @@ export class FamilyIdParamDto {
   @ApiProperty({ example: "NPSI-FAM-000123" }) @IsOptional() familyId: string;
 }
 
+export class CardTokenParamDto {
+  @ApiProperty({ description: "The token in the membership card's QR code" }) @IsOptional() token: string;
+}
+
 export class ApplicationStatusQueryDto {
   @ApiPropertyOptional({ example: "NPSI-APP-2026-000001" }) @IsOptional() applicationId?: string;
   @ApiPropertyOptional({ example: "9876543210", description: "Mobile number given on the application" }) @IsOptional() mobile?: string;

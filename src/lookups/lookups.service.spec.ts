@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, mock, test } from "node:test";
-import { as, rejectsWith } from "../testing/fakes.js";
+import { as, rejectsWith, user } from "../testing/fakes.js";
 import { applicationRow } from "../testing/rows.js";
 import { AvailabilityService } from "./availability.service.js";
 import type { LookupsRepository } from "./lookups.repository.js";
-import { LookupsService, maskName } from "./lookups.service.js";
+import { LookupsService, maskName, REGISTERED_ONLY } from "./lookups.service.js";
 
+const CARD = "6f1c2d3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f";
 const fakeRepo = () => ({
   publicFamily: mock.fn(async (id: string) =>
     id === "NPSI-FAM-000001" ? { familyId: id, familyName: "F", headName: "Ramesh Patidar", status: "ACTIVE", registrationDate: null } : null,
   ),
+  familyByCardToken: mock.fn(async (token: string) =>
+    token === CARD ? { familyId: "NPSI-FAM-000001", familyName: "F", headName: "Ramesh Patidar", status: "ACTIVE", registrationDate: null } : null,
+  ),
+  isRegistered: mock.fn(async (user: { id: string }) => user.id !== "u-new"),
   memberCount: mock.fn(async () => 4),
   studentApplication: mock.fn(async (..._args: unknown[]) => null),
   application: mock.fn(async (id: string, mobile: string) =>
@@ -29,16 +34,25 @@ const build = () => {
 };
 
 describe("LookupsService", () => {
-  test("verifyFamily returns the public summary or 404", async () => {
+  test("the card check takes the random token from the QR code; a family id or a malformed token finds nothing", async () => {
     const { service } = build();
-    const result = await service.verifyFamily("NPSI-FAM-000001");
-    assert.equal(result.family.familyId, "NPSI-FAM-000001");
-    // Public and enumerable by sequential id: no member names, contacts or address; the head's name is masked.
+    const result = await service.verifyCard(CARD);
+    // Public: no member names, contacts or address; the head's name is masked.
     assert.deepEqual(Object.keys(result).sort(), ["family"]);
     assert.deepEqual(Object.keys(result.family).sort(), ["familyId", "familyName", "headName", "memberCount", "registrationDate", "status"]);
-    assert.equal(result.family.headName, "R***** P******");
-    assert.equal(result.family.memberCount, 4);
-    await rejectsWith(service.verifyFamily("NPSI-FAM-999999"), 404, "No family found for this ID.");
+    assert.deepEqual([result.family.familyId, result.family.headName, result.family.memberCount], ["NPSI-FAM-000001", "R***** P******", 4]);
+    await rejectsWith(service.verifyCard("NPSI-FAM-000001"), 404, "No family found for this card.");
+    await rejectsWith(service.verifyCard("x"), 404, "No family found for this card.");
+  });
+  test("a lookup by family id is for approved members only and returns just the name to confirm", async () => {
+    const { service } = build();
+    const result = await service.verifyFamily(" NPSI-FAM-000001 ", user({ id: "u-1" }));
+    assert.deepEqual(
+      [result.family.familyName, result.family.headName, result.family.registrationDate, result.family.memberCount],
+      ["F", "R***** P******", null, null],
+    );
+    await rejectsWith(service.verifyFamily("NPSI-FAM-999999", user({ id: "u-1" })), 404, "No family found for this ID.");
+    await rejectsWith(service.verifyFamily("NPSI-FAM-000001", user({ id: "u-new" })), 403, REGISTERED_ONLY);
   });
   test("applicationStatus validates input and maps the record", async () => {
     const { service } = build();

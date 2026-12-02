@@ -2,6 +2,7 @@ import { Controller, Get, Param, Query, UseGuards } from "@nestjs/common";
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiForbiddenResponse,
   ApiInternalServerErrorResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -10,9 +11,11 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { CurrentUser } from "../common/decorators/current-user.decorator.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
 import { UserGuard } from "../common/guards/auth.guards.js";
-import { ApplicationStatusQueryDto, EmailQueryDto, FamilyIdParamDto, MobileQueryDto } from "./dto/lookups.dto.js";
+import type { UserRow } from "../common/session/session.service.js";
+import { ApplicationStatusQueryDto, CardTokenParamDto, EmailQueryDto, FamilyIdParamDto, MobileQueryDto } from "./dto/lookups.dto.js";
 import { LOOKUP_ROUTES as R } from "./lookups.routes.js";
 import { LookupsService } from "./lookups.service.js";
 import { ApplicationStatusVo, AvailabilityVo, FamilyVerificationVo, StatsVo } from "./vo/lookups.vo.js";
@@ -22,17 +25,27 @@ import { ApplicationStatusVo, AvailabilityVo, FamilyVerificationVo, StatsVo } fr
 export class LookupsController {
   constructor(private readonly lookups: LookupsService) {}
 
-  // Logged-in members only: family ids are sequential, so a public lookup would let anyone list every family.
+  // Approved members only, 10 per 15 minutes: family ids are sequential, so this must not become a way to list families.
   @Get(R.verifyFamily)
   @UseGuards(UserGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: "Verify a membership card: family summary by family id (logged-in members only)" })
+  @ApiOperation({ summary: "Look up a family by its id to confirm its name (transfer form; approved members only)" })
   @ApiUnauthorizedResponse({ type: ErrorVo, description: "Not logged in" })
+  @ApiForbiddenResponse({ type: ErrorVo, description: "Not an approved family or student account" })
   @ApiOkResponse({ type: FamilyVerificationVo })
   @ApiNotFoundResponse({ type: ErrorVo })
   @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
-  verifyFamily(@Param() params: FamilyIdParamDto): Promise<FamilyVerificationVo> {
-    return this.lookups.verifyFamily(params.familyId);
+  verifyFamily(@Param() params: FamilyIdParamDto, @CurrentUser() user: UserRow): Promise<FamilyVerificationVo> {
+    return this.lookups.verifyFamily(params.familyId, user);
+  }
+
+  @Get(R.verifyCard)
+  @ApiOperation({ summary: "Verify a membership card by the random token in its QR code (public)" })
+  @ApiOkResponse({ type: FamilyVerificationVo })
+  @ApiNotFoundResponse({ type: ErrorVo })
+  @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
+  verifyCard(@Param() params: CardTokenParamDto): Promise<FamilyVerificationVo> {
+    return this.lookups.verifyCard(params.token);
   }
 
   @Get(R.applicationStatus)

@@ -415,14 +415,25 @@ describe("public lookups", () => {
   test("verify family: 401 without a login", async () => {
     assertError(await api("verifyFamily", [FAMILY1]), 401, "Authentication required.");
   });
-  test("verify family: 200 with limited columns", async () => {
+  test("3: lookup by family id: approved members only, just the name to confirm (ids are sequential)", async () => {
     const res = await api("verifyFamily", [FAMILY1], { token: TOKENS.member });
     assert.equal(res.status, 200);
-    // Public and enumerable by sequential id: no member list, contacts or address; the head's name is masked.
     assert.deepEqual(keys(res.body), ["family"]);
     assert.deepEqual(keys(res.body.family), ["familyId", "familyName", "headName", "memberCount", "registrationDate", "status"]);
-    assert.equal(res.body.family.memberCount, 1);
+    assert.deepEqual([res.body.family.memberCount, res.body.family.registrationDate], [null, null]);
     assert.match(res.body.family.headName ?? "", /^\S\**( \S\**)*$/);
+    assertError(await api("verifyFamily", [FAMILY1], { token: TOKENS.noFamily }), 403, "Only approved members can look up a family by its ID.");
+  });
+  test("3: the membership card's QR code checks a random token, publicly; a family id there finds nothing", async () => {
+    const mine = await api("myFamily", [], { token: TOKENS.member });
+    const token = mine.body.family.verifyToken;
+    assert.match(token ?? "", /^[A-Za-z0-9-]{20,64}$/, "every family has a card token");
+    const res = await api("verifyCard", [token]);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(keys(res.body.family), ["familyId", "familyName", "headName", "memberCount", "registrationDate", "status"]);
+    assert.deepEqual([res.body.family.familyId, res.body.family.memberCount], [FAMILY1, 1]);
+    assert.match(res.body.family.headName ?? "", /^\S\**( \S\**)*$/);
+    assertError(await api("verifyCard", [FAMILY1]), 404, "No family found for this card.");
   });
   test("verify family: 404 for an unknown id", async () => {
     assertError(await api("verifyFamily", ["NPSI-FAM-999999"], { token: TOKENS.member }), 404, "No family found for this ID.");

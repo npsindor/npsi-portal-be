@@ -33,6 +33,7 @@ export class MeService {
       const familyId = await this.repo.memberFamilyId(user.email, verifiedPhone(user));
       if (familyId) family = await this.repo.familyByFamilyId(familyId);
     }
+    if (family) family = await this.repo.withVerifyToken(family);
     const members = family?.familyId ? await this.repo.membersOfFamily(family.familyId) : [];
     const student = (await this.repo.studentOwnedBy(user.id)) ?? (user.email ? await this.repo.studentByEmail(user.email) : null);
     const role = family?.familyId ? await this.membership.familyRole(user) : null;

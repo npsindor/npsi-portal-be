@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { LINKED_MEMBER, type LoginAccount, loginAccount } from "../common/eligibility/login-account.js";
 import type { UserRow } from "../common/session/session.service.js";
@@ -76,6 +77,12 @@ export class MeRepository {
       where: { id: memberId },
       data: { ...(clearEmail ? { email: null } : {}), ...(clearMobile ? { mobile: null, mobileDigits: null } : {}), linkPending: stillPending },
     });
+  }
+
+  // A family inserted outside Prisma (imports, raw SQL) has no card token yet: it gets one the first time it is shown.
+  async withVerifyToken(family: Family): Promise<Family> {
+    if (family.verifyToken) return family;
+    return this.prisma.family.update({ where: { id: family.id }, data: { verifyToken: randomUUID() } });
   }
 
   familyByFamilyId(familyId: string): Promise<Family | null> {

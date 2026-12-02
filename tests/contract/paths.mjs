@@ -77,6 +77,7 @@ const v1 = {
   saveAdminAccess: (userId) => ["PUT", `/api/v1/admin-access/${userId}`],
   removeAdminAccess: (userId) => ["DELETE", `/api/v1/admin-access/${userId}`],
   verifyFamily: (familyId) => ["GET", `/api/v1/family-verifications/${encodeURIComponent(familyId)}`],
+  verifyCard: (token) => ["GET", `/api/v1/card-verifications/${encodeURIComponent(token)}`],
   trackApplication: (qs = "") => ["GET", `/api/v1/application-status${qs}`],
   checkMobile: (qs = "") => ["GET", `/api/v1/mobile-availability${qs}`],
   checkEmail: (qs = "") => ["GET", `/api/v1/email-availability${qs}`],
