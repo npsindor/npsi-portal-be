@@ -72,6 +72,8 @@ export interface CompletionInput {
   // null leaves the step out (no WhatsApp / SMS provider, so it could never be done).
   mobileVerified?: boolean | null;
   hasEmail: boolean;
+  // How the account signed up: its other contact is optional (MOBILE → email optional, EMAIL → mobile optional).
+  signedUpWith?: "MOBILE" | "EMAIL" | null;
   hasPhoto: boolean;
   registration: { status: string | null; paymentStatus: string | null } | null;
   approved: boolean;
@@ -83,22 +85,31 @@ export interface CompletionStep {
   done: boolean;
   weight: number;
   link: string;
+  // Not needed for a complete profile: shown as optional, never the "next" step, not counted in the percentage.
+  optional?: boolean;
 }
 
 // "Your profile is 60% complete": what's done and what to do next, in the order a member should do it.
 export const profileCompletion = (input: CompletionInput): { percent: number; steps: CompletionStep[]; next: CompletionStep | null } => {
   const registered = Boolean(input.registration && input.registration.status !== "REJECTED");
   const steps: CompletionStep[] = [
-    ...(input.mobileVerified === null ? [] : [{ key: "mobileVerified", done: input.mobileVerified ?? true, weight: 10, link: "/portal/settings#mobile" }]),
+    ...(input.mobileVerified === null
+      ? []
+      : [{ key: "mobileVerified", done: input.mobileVerified ?? true, weight: 10, link: "/portal/settings#mobile", optional: input.signedUpWith === "EMAIL" }]),
     { key: "registrationSubmitted", done: registered || input.approved, weight: 25, link: "/portal/registration" },
     { key: "paymentVerified", done: input.approved || PAID.includes(input.registration?.paymentStatus || ""), weight: 15, link: "/portal/registration" },
     { key: "approved", done: input.approved, weight: 15, link: "/portal/registration" },
-    { key: "email", done: input.hasEmail, weight: 10, link: "/portal/settings" },
+    { key: "email", done: input.hasEmail, weight: 10, link: "/portal/settings", optional: input.signedUpWith === "MOBILE" },
     { key: "photo", done: input.hasPhoto, weight: 10, link: "/portal/settings" },
     { key: "details", done: input.headDetails, weight: 10, link: input.familyMembers === null ? "/portal" : "/portal/family" },
     ...(input.familyMembers === null ? [] : [{ key: "familyMembers", done: input.familyMembers > 1, weight: 5, link: "/portal/family" }]),
   ];
-  const total = steps.reduce((sum, step) => sum + step.weight, 0);
-  const done = steps.reduce((sum, step) => sum + (step.done ? step.weight : 0), 0);
-  return { percent: Math.round((done / total) * 100), steps, next: steps.find((step) => !step.done) ?? null };
+  const required = steps.filter((step) => !step.optional);
+  const total = required.reduce((sum, step) => sum + step.weight, 0);
+  const done = required.reduce((sum, step) => sum + (step.done ? step.weight : 0), 0);
+  return {
+    percent: Math.round((done / total) * 100),
+    steps: steps.map((step) => ({ ...step, optional: Boolean(step.optional) })),
+    next: required.find((step) => !step.done) ?? null,
+  };
 };

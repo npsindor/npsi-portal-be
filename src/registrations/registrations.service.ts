@@ -51,6 +51,10 @@ export const ALREADY_IN_FAMILY = "Your account already belongs to an active fami
 // Submitting a family or student registration needs a mobile proven by a code (an email sign-up verifies it later).
 export const MOBILE_VERIFY_FIRST = "Verify your mobile number first: we send a code to it. Then submit the registration.";
 
+// The account's sign-up contact is proven: a mobile verified by a code, or an email (the email sign-up / login code).
+export const hasProvenContact = (user: Pick<UserRow, "phone" | "phoneVerified" | "email">): boolean =>
+  Boolean((user.phone && user.phoneVerified) || user.email);
+
 @Injectable()
 export class RegistrationsService {
   constructor(
@@ -86,9 +90,10 @@ export class RegistrationsService {
     assertNoMarkup(dto);
     const type = dto.type as RegistrationType;
     const mobile = this.mobileOf(user);
-    // A new registration needs a mobile proven by a code (an email sign-up verifies it after logging in). A correction
-    // (resubmit) is not held back by this. Skipped while SMS codes aren't set up at all.
-    if (this.messaging.otpConfigured() && !user.phoneVerified) throw new ApiError(400, MOBILE_VERIFY_FIRST);
+    // An account needs one proven contact, the one it signed up with: a mobile verified by a code, or its email (an
+    // email sign-up is proven by the code sent to it). The other one is optional, so an email sign-up registers
+    // without verifying a mobile. Only an account with neither is asked to verify its mobile first.
+    if (this.messaging.otpConfigured() && !hasProvenContact(user)) throw new ApiError(400, MOBILE_VERIFY_FIRST);
     const dob = this.birthDate(dto.dob, dto.type as RegistrationType);
     if (type === "STUDENT" && dto.city !== STUDENT_CITY) throw new ApiError(400, STUDENT_INDORE_ERROR);
     // A Family Member account can't also become a student: the student needs their own Student Login. (A student who
@@ -382,6 +387,9 @@ export class RegistrationsService {
       // Without WhatsApp / SMS configured no code can reach a mobile, so the step is left out instead of never finishing.
       mobileVerified: this.messaging.otpConfigured() ? Boolean(user.phone && user.phoneVerified) : null,
       hasEmail: Boolean(user.email),
+      // Signed up (and logged in) with a verified mobile: adding an email is optional. Otherwise (an email sign-up):
+      // verifying a mobile is optional.
+      signedUpWith: user.phone && user.phoneVerified ? "MOBILE" : user.email ? "EMAIL" : null,
       hasPhoto: Boolean(user.photoUrl),
       registration: latest ? { status: latest.row.status, paymentStatus: fee?.paymentStatus ?? null } : null,
       approved: Boolean(family || student),
