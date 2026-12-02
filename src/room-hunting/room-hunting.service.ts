@@ -39,6 +39,16 @@ const day = (value: Date | null | undefined) => (value ? value.toISOString().sli
 const dateOnly = (value: string | undefined) => (value ? new Date(`${value}T00:00:00Z`) : null);
 const live = () => ({ status: "APPROVED", expiresAt: { gt: new Date() } });
 
+// A public listing / requirement as a logged-out visitor sees it: no mobile, email or address.
+const withoutContact = <T extends { mobile: string | null; email: string | null; contactHidden: boolean; address?: string | null }>(
+  item: T,
+  viewer: UserRow | null,
+): T & { loginToSeeContact: boolean } => {
+  if (viewer) return { ...item, loginToSeeContact: false };
+  const shared = Boolean(item.mobile || item.email || item.address);
+  return { ...item, mobile: null, email: null, ...("address" in item ? { address: null } : {}), loginToSeeContact: shared };
+};
+
 @Injectable()
 export class RoomHuntingService {
   constructor(
@@ -64,7 +74,9 @@ export class RoomHuntingService {
     return { propertyTypes: merge("PROPERTY_TYPE", PROPERTY_TYPES), areas: merge("RENTAL_AREA", RENTAL_AREAS) };
   }
 
-  async publicListings(query: PublicSearchDto) {
+  // Contacts (and a listing's address) go only to logged-in accounts; a logged-out visitor sees the listing without
+  // them and is asked to log in (loginToSeeContact).
+  async publicListings(query: PublicSearchDto, viewer: UserRow | null = null) {
     await this.expireOld();
     const where = {
       ...live(),
@@ -86,10 +98,10 @@ export class RoomHuntingService {
       this.db.rentalListing.count({ where }),
       this.db.rentalListing.findMany({ where, orderBy: { approvedAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE }),
     ]);
-    return { total, page, pageSize: PAGE, items: rows.map((row) => this.publicListing(row)) };
+    return { total, page, pageSize: PAGE, items: rows.map((row) => withoutContact(this.publicListing(row), viewer)) };
   }
 
-  async publicRequirements(query: PublicSearchDto) {
+  async publicRequirements(query: PublicSearchDto, viewer: UserRow | null = null) {
     await this.expireOld();
     const where = {
       ...live(),
@@ -103,7 +115,7 @@ export class RoomHuntingService {
       this.db.rentalRequirement.count({ where }),
       this.db.rentalRequirement.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE }),
     ]);
-    return { total, page, pageSize: PAGE, items: rows.map((row) => this.publicRequirement(row)) };
+    return { total, page, pageSize: PAGE, items: rows.map((row) => withoutContact(this.publicRequirement(row), viewer)) };
   }
 
   // Anyone may post a requirement. Logged-in family members / students are published (and matched) at once;

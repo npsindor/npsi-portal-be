@@ -20,6 +20,7 @@ import { ReviewDto } from "../common/dto/review.dto.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
 import { AdminGuard, OptionalUserGuard } from "../common/guards/auth.guards.js";
 import type { UserRow } from "../common/session/session.service.js";
+import { forViewer } from "../common/utils/mask.js";
 import { CreateStudentApplicationDto, StudentApplicationListQueryDto, UpdateStudentApplicationDto } from "./dto/student-applications.dto.js";
 import { StudentApplicationReviewService } from "./student-application-review.service.js";
 import { StudentApplicationsService } from "./student-applications.service.js";
@@ -43,8 +44,8 @@ export class StudentApplicationsController {
   @ApiBadRequestResponse({ type: ErrorVo, description: "Invalid order, limit or filter" })
   @ApiUnauthorizedResponse({ type: ErrorVo })
   @ApiForbiddenResponse({ type: ErrorVo })
-  list(@Query() query: StudentApplicationListQueryDto, @CurrentAdminScope() scope: AdminScope): Promise<StudentApplicationVo[]> {
-    return this.studentApplications.list(query, scope);
+  async list(@Query() query: StudentApplicationListQueryDto, @CurrentAdminScope() scope: AdminScope): Promise<StudentApplicationVo[]> {
+    return forViewer(scope.superAdmin, await this.studentApplications.list(query, scope));
   }
 
   @Post()
@@ -73,8 +74,8 @@ export class StudentApplicationsController {
   @ApiForbiddenResponse({ type: ErrorVo })
   @ApiNotFoundResponse({ type: ErrorVo, description: "Application not found" })
   @ApiConflictResponse({ type: ErrorVo, description: "Already approved" })
-  review(@Param("id") id: string, @Body() body: ReviewDto, @CurrentAdminScope() scope: AdminScope): Promise<StudentApplicationReviewVo> {
-    return this.reviews.review(id, body, scope);
+  async review(@Param("id") id: string, @Body() body: ReviewDto, @CurrentAdminScope() scope: AdminScope): Promise<StudentApplicationReviewVo> {
+    return forViewer(scope.superAdmin, await this.reviews.review(id, body, scope));
   }
 
   @Patch(":id")

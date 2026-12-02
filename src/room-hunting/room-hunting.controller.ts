@@ -46,15 +46,17 @@ export class RoomHuntingController {
   }
 
   @Get("listings")
-  @ApiOperation({ summary: "Public: approved, unexpired rental listings; contacts only as each owner chose" })
-  listings(@Query() query: PublicSearchDto) {
-    return this.service.publicListings(query);
+  @UseGuards(OptionalUserGuard)
+  @ApiOperation({ summary: "Public: approved, unexpired rental listings; contacts and address only to logged-in accounts, as each owner chose" })
+  listings(@Query() query: PublicSearchDto, @OptionalUser() user: UserRow | null) {
+    return this.service.publicListings(query, user);
   }
 
   @Get("requirements")
-  @ApiOperation({ summary: "Public: approved, unexpired room requirements; names shortened, contacts only with consent" })
-  requirements(@Query() query: PublicSearchDto) {
-    return this.service.publicRequirements(query);
+  @UseGuards(OptionalUserGuard)
+  @ApiOperation({ summary: "Public: approved, unexpired room requirements; names shortened, contacts only with consent and only to logged-in accounts" })
+  requirements(@Query() query: PublicSearchDto, @OptionalUser() user: UserRow | null) {
+    return this.service.publicRequirements(query, user);
   }
 
   @Post("requirements")
