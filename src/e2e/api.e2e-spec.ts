@@ -184,6 +184,12 @@ describe("public lookups", () => {
     for (let i = 0; i < 61; i += 1) last = (await api("get", `${V1}/email-availability?email=x@e2e.local`).set("X-Forwarded-For", "10.8.8.8")).status;
     assert.equal(last, 429);
   });
+  test("the home-page lists are rate limited per IP (finding 9)", async () => {
+    let last = 0;
+    for (let i = 0; i < 301; i += 1) last = (await api("get", `${V1}/home-members/birthdays`).set("X-Forwarded-For", "10.7.7.7")).status;
+    assert.equal(last, 429);
+    assert.equal((await api("get", `${V1}/home-members/family-heads`).set("X-Forwarded-For", "10.7.7.8")).status, 200, "other IPs are unaffected");
+  });
   test("public lookups are rate limited per IP", async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 31; i += 1)

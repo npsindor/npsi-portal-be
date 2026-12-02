@@ -9031,6 +9031,9 @@
         "responses": {
           "200": {
             "description": "[{ id, name, place, photoUrl }]"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
           }
         },
         "summary": "Public: name, village and photo of the family heads shown on the home page, A to Z by name (no ids or contacts)",
@@ -9046,9 +9049,12 @@
         "responses": {
           "200": {
             "description": "[{ id, name, place, photoUrl }] — no birth date or age"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
           }
         },
-        "summary": "Public: today's birthdays (India time) of adult members of the families shown on the home page",
+        "summary": "Public: today's birthdays (India time) of members of the families shown on the home page",
         "tags": [
           "Home page"
         ]

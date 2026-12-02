@@ -30,5 +30,8 @@ export const roomBrowseLimiter = limiter(15 * 60 * 1000, 150);
 export const roomSubmitLimiter = limiter(15 * 60 * 1000, 15);
 // Global search runs as the visitor types (debounced), so it gets its own, more generous counter.
 export const searchLimiter = limiter(15 * 60 * 1000, 300);
+// The public home-page lists (family heads, today's birthdays): generous, since many phones share one carrier IP, but
+// enough to stop a script hammering the birthday query (security finding 9, December 2026).
+export const homeListLimiter = limiter(15 * 60 * 1000, 300);
 // Logged-in members' feedback lands in the admin queue; this stops one account flooding it.
 export const feedbackLimiter = limiter(15 * 60 * 1000, 10);
