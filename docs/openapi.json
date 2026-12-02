@@ -20529,12 +20529,23 @@
                 "$ref": "#/components/schemas/StudentVo"
               }
             ]
+          },
+          "canManageMembers": {
+            "type": "boolean",
+            "description": "This login is the head's: it may add, edit and remove members (others edit only their own)"
+          },
+          "myMemberId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The member record this login is linked to, if any"
           }
         },
         "required": [
           "family",
           "members",
-          "student"
+          "student",
+          "canManageMembers",
+          "myMemberId"
         ]
       },
       "FeedbackVo": {

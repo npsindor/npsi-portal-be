@@ -56,6 +56,8 @@ export const HEAD_NOT_REMOVABLE = "The head of the family can't be removed. Ask 
 export const HEAD_STAYS_HEAD = "The head of the family's relationship can't be changed. Ask an administrator if the head needs to change.";
 // How a stored login mobile may be written (older rows keep the +91 / 0 the person typed).
 const phoneSpellings = (mobile: string): string[] => [mobile, `+91${mobile}`, `+91 ${mobile}`, `+91-${mobile}`, `91${mobile}`, `0${mobile}`];
+export const ONE_HEAD = "A family has one head. Ask an administrator if the head needs to change.";
+export const HEAD_ONLY = "Only the head of the family can add, edit or remove members. You can edit your own details.";
 export const ADMIN_EMAIL_MEMBER = "This email belongs to an administrator account and can't be added as a family member.";
 
 // A spouse, father or mother is married by the relationship itself (the rule Shagun Bandhan uses).
@@ -101,9 +103,12 @@ export class FamilyMembersService {
     let input = dto;
     let linkPending = false;
     if (user.role !== "admin") {
-      const ownFamilyId = await this.membership.ownFamilyId(user);
+      const role = await this.membership.familyRole(user);
+      const ownFamilyId = role?.familyId ?? null;
       if (!ownFamilyId && (await loginAccount(this.prisma, user)).type === "STUDENT") throw new ApiError(403, STUDENT_NO_MEMBERS);
       if (!ownFamilyId || dto.familyId !== ownFamilyId) throw new ApiError(403, "You can only add members to your own family.");
+      if (!role?.head) throw new ApiError(403, HEAD_ONLY);
+      if (isHeadRelationship(dto.relationship)) throw new ApiError(403, ONE_HEAD);
       input = { ...pick(dto, MEMBER_FIELDS), familyId: ownFamilyId } as CreateFamilyMemberDto;
       assertNoMarkup(input);
       input.photoUrl = memberPhoto(input.photoUrl);
@@ -151,15 +156,19 @@ export class FamilyMembersService {
     const staff = user.role !== "admin" ? await this.staffStatusChange(id, dto, user) : null;
     if (staff) input = { status: dto.status };
     else if (user.role !== "admin") {
-      const ownFamilyId = await this.membership.ownFamilyId(user);
+      const role = await this.membership.familyRole(user);
+      const ownFamilyId = role?.familyId ?? null;
       if (!ownFamilyId) throw new ApiError(403, "No family found for your account.");
       const member = await this.repo.findById(id);
       if (!member || member.familyId !== ownFamilyId) throw new ApiError(403, "You can only update members of your own family.");
+      if (!role?.head && role?.memberId !== member.id) throw new ApiError(403, HEAD_ONLY);
       input = pick(dto, MEMBER_FIELDS);
       assertNoMarkup(input);
       input.photoUrl = memberPhoto(input.photoUrl, member.photoUrl);
       if (isHeadRelationship(member.relationship) && input.relationship !== undefined && !isHeadRelationship(input.relationship))
         throw new ApiError(403, HEAD_STAYS_HEAD);
+      // Nobody makes themselves (or another member) the head: that would hand over the head's rights.
+      if (!isHeadRelationship(member.relationship) && isHeadRelationship(input.relationship)) throw new ApiError(403, ONE_HEAD);
       // Checked when the education or relationship changes (an older record keeps what it had until then).
       const relationship = input.relationship ?? member.relationship;
       const education = input.education !== undefined ? input.education : member.education;
@@ -242,9 +251,11 @@ export class FamilyMembersService {
 
   async remove(id: string, user: UserRow): Promise<void> {
     if (user.role !== "admin") {
-      const ownFamilyId = await this.membership.ownFamilyId(user);
+      const role = await this.membership.familyRole(user);
+      const ownFamilyId = role?.familyId ?? null;
       const member = await this.repo.findById(id);
       if (!ownFamilyId || !member || member.familyId !== ownFamilyId) throw new ApiError(403, "You can only remove members of your own family.");
+      if (!role?.head) throw new ApiError(403, HEAD_ONLY);
       if (isHeadRelationship(member.relationship)) throw new ApiError(403, HEAD_NOT_REMOVABLE);
     }
     await this.prisma.$transaction(async (tx) => {

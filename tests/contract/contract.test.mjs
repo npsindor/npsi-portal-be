@@ -383,7 +383,8 @@ describe("me", () => {
   test("family: returns own family, members and student", async () => {
     const res = await api("myFamily", [], { token: TOKENS.member });
     assert.equal(res.status, 200);
-    assert.deepEqual(keys(res.body), ["family", "members", "student"]);
+    assert.deepEqual(keys(res.body), ["canManageMembers", "family", "members", "myMemberId", "student"]);
+    assert.deepEqual([res.body.canManageMembers, res.body.myMemberId], [true, IDS.member1], "the head's login (the family's registered email)");
     assert.equal(res.body.family.familyId, FAMILY1);
     assertRecord(res.body.family);
     assert.deepEqual(
@@ -394,7 +395,7 @@ describe("me", () => {
   });
   test("family: nulls for a user without a family", async () => {
     const res = await api("myFamily", [], { token: TOKENS.noFamily });
-    assert.deepEqual(res.body, { family: null, members: [], student: null });
+    assert.deepEqual(res.body, { family: null, members: [], student: null, canManageMembers: false, myMemberId: null });
   });
   test("feedback: 401 without a token", async () => {
     assertError(await api("myFeedback"), 401, "Authentication required.");
@@ -2118,6 +2119,26 @@ describe("security findings (final5 report)", () => {
     assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
     assert.equal(accepted.body.family?.familyId, FAMILY1, "accepted: the login now belongs to this family");
     assert.deepEqual((await api("myFamilyInvitations", [], { token: TOKENS.noFamily })).body, []);
+    // 2: a member who isn't the head edits only their own record; adding, editing others and removing stay with the head.
+    assert.deepEqual([accepted.body.canManageMembers, accepted.body.myMemberId], [false, outside.body.id]);
+    assert.equal((await api("myFamily", [], { token: TOKENS.member })).body.canManageMembers, true, "the head");
+    const headOnly = "Only the head of the family can add, edit or remove members. You can edit your own details.";
+    assertError(
+      await api("create", ["FamilyMember"], { token: TOKENS.noFamily }).send({ familyId: FAMILY1, name: "By Member", relationship: "Son" }),
+      403,
+      headOnly,
+    );
+    const own = await api("update", ["FamilyMember", outside.body.id], { token: TOKENS.noFamily }).send({ name: "Outside Renamed" });
+    assert.deepEqual([own.status, own.body.name], [200, "Outside Renamed"], JSON.stringify(own.body));
+    assertError(
+      await api("update", ["FamilyMember", outside.body.id], { token: TOKENS.noFamily }).send({ relationship: "Head" }),
+      403,
+      "A family has one head. Ask an administrator if the head needs to change.",
+    );
+    const sibling = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Sibling", relationship: "Daughter" });
+    assertError(await api("update", ["FamilyMember", sibling.body.id], { token: TOKENS.noFamily }).send({ name: "Not Mine" }), 403, headOnly);
+    assertError(await api("remove", ["FamilyMember", sibling.body.id], { token: TOKENS.noFamily }), 403, headOnly);
+    assert.equal((await api("remove", ["FamilyMember", sibling.body.id], { token: TOKENS.member })).status, 204);
     assert.equal((await api("remove", ["FamilyMember", outside.body.id], { token: TOKENS.member })).status, 204);
     assert.equal((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "removed again: no family");
     // Declining ("this isn't me") takes the number off the member; the member stays.

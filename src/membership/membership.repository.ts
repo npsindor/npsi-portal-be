@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { LINKED_MEMBER, verifiedPhone } from "../common/eligibility/login-account.js";
 import type { UserRow } from "../common/session/session.service.js";
+import { isHeadRelationship } from "../common/utils/member-ids.js";
 import { PrismaService } from "../database/prisma.service.js";
 
 // Which family a user belongs to, and who its members are: the questions several
@@ -30,6 +31,31 @@ export class MembershipRepository {
       orderBy: { id: "asc" },
     });
     return member ? member.familyId : null;
+  }
+
+  // The account's place in its family: which family, whether it is the head's login (the account that owns the family,
+  // the family's registered email or verified mobile, or the login of the member recorded as head) and its own member
+  // record. Only the head adds, edits and removes members; anyone else edits only their own record (finding 2).
+  async familyRole(user: UserRow | null): Promise<{ familyId: string; head: boolean; memberId: string | null } | null> {
+    const familyId = await this.ownFamilyId(user);
+    if (!user || !familyId) return null;
+    const family = await this.prisma.family.findFirst({ where: { familyId }, select: { ownerUserId: true, email: true, contactDigits: true } });
+    const email = user.email?.trim().toLowerCase() || null;
+    const phone = verifiedPhone(user);
+    const contact = [...(email ? [{ email }] : []), ...(phone ? [{ mobileDigits: phone }] : [])];
+    const own = contact.length
+      ? await this.prisma.familyMember.findFirst({
+          where: { familyId, OR: contact, ...LINKED_MEMBER },
+          select: { id: true, relationship: true },
+          orderBy: { id: "asc" },
+        })
+      : null;
+    const head =
+      family?.ownerUserId === user.id ||
+      Boolean(email && family?.email?.trim().toLowerCase() === email) ||
+      Boolean(phone && family?.contactDigits === phone) ||
+      isHeadRelationship(own?.relationship);
+    return { familyId, head, memberId: own?.id ?? null };
   }
 
   // The family a membership id (NPSI-MEB-…) belongs to.

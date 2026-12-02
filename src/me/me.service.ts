@@ -35,7 +35,15 @@ export class MeService {
     }
     const members = family?.familyId ? await this.repo.membersOfFamily(family.familyId) : [];
     const student = (await this.repo.studentOwnedBy(user.id)) ?? (user.email ? await this.repo.studentByEmail(user.email) : null);
-    return { family: family ? toFamilyVo(family) : null, members: members.map(toFamilyMemberVo), student: student ? toStudentVo(student) : null };
+    const role = family?.familyId ? await this.membership.familyRole(user) : null;
+    const mine = role?.familyId === family?.familyId ? role : null;
+    return {
+      family: family ? toFamilyVo(family) : null,
+      members: members.map(toFamilyMemberVo),
+      student: student ? toStudentVo(student) : null,
+      canManageMembers: Boolean(mine?.head),
+      myMemberId: mine?.memberId ?? null,
+    };
   }
 
   async feedback(user: UserRow): Promise<FeedbackVo[]> {

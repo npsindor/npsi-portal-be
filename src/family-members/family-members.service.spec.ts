@@ -6,7 +6,7 @@ import { FAM, type FakeAccountRecords, fakeMembership, fakeModelRepo, fakePrisma
 import { admin, as, rejectsWith, user } from "../testing/fakes.js";
 import { familyMemberRow } from "../testing/rows.js";
 import type { FamilyMembersRepository } from "./family-members.repository.js";
-import { FamilyMembersService } from "./family-members.service.js";
+import { FamilyMembersService, HEAD_ONLY, ONE_HEAD } from "./family-members.service.js";
 
 const member = () => user({ id: "u-m" });
 const build = (accounts?: FakeAccountRecords) => {
@@ -120,6 +120,19 @@ describe("FamilyMembersService", () => {
     assert.equal((await add({ mobile: "9000000055" })).linkPending, false, "the head's own verified mobile (e.g. on a child)");
     assert.equal((await add({ mobile: "9000000066" })).linkPending, true, "a number nobody registered yet: whoever registers with it decides");
     assert.equal((await add({ name: "No contact" })).linkPending, false);
+  });
+  test("only the head's login adds, edits and removes members; another member edits only their own record", async () => {
+    const { service } = build();
+    const kid = user({ id: "u-kid" });
+    await rejectsWith(service.create({ familyId: FAM, name: "New", relationship: "Son" }, kid), 403, HEAD_ONLY);
+    assert.equal((await service.update("m-own", { name: "My own name" }, kid)).name, "My own name", "their own record");
+    const added = await service.create({ familyId: FAM, name: "Sibling", relationship: "Daughter" }, member());
+    await rejectsWith(service.update(added.id, { name: "Not mine" }, kid), 403, HEAD_ONLY);
+    await rejectsWith(service.remove(added.id, kid), 403, HEAD_ONLY);
+    // Nobody makes themselves, or anyone else, the head (that would hand over the head's rights).
+    await rejectsWith(service.update("m-own", { relationship: "Head" }, kid), 403, ONE_HEAD);
+    await rejectsWith(service.update(added.id, { relationship: "Self" }, member()), 403, ONE_HEAD);
+    await rejectsWith(service.create({ familyId: FAM, name: "Second", relationship: "Head" }, member()), 403, ONE_HEAD);
   });
   test("a head can't add an active member of another family (that is a transfer) or an administrator's email", async () => {
     const { service } = build({

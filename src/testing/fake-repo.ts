@@ -47,6 +47,10 @@ export const FAM = "NPSI-FAM-000001";
 // member row is "m-own" (membership NPSI-MEM-000001).
 export const fakeMembership = () => ({
   ownFamilyId: mock.fn(async (user: { id: string } | null) => (user?.id === "u-m" ? FAM : null)),
+  // "u-m" is the head's login of FAM; "u-kid" a member of FAM whose own record is "m-own".
+  familyRole: mock.fn(async (user: { id: string } | null) =>
+    user?.id === "u-m" ? { familyId: FAM, head: true, memberId: null } : user?.id === "u-kid" ? { familyId: FAM, head: false, memberId: "m-own" } : null,
+  ),
   familyIdOfMembership: mock.fn(async (id: string) => (id === "NPSI-MEM-000001" ? FAM : id === "NPSI-MEM-000002" ? "OTHER" : null)),
   memberIdsOfFamily: mock.fn(async (_familyId: string) => ["m-own"]),
   studentOwner: mock.fn(async (id: string) =>

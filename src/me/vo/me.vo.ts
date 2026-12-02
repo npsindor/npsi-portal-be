@@ -12,6 +12,12 @@ export class MyFamilyVo {
 
   @ApiProperty({ type: StudentVo, nullable: true, description: "The member's own student record, if any" })
   student!: StudentVo | null;
+
+  @ApiProperty({ type: "boolean", description: "This login is the head's: it may add, edit and remove members (others edit only their own)" })
+  canManageMembers!: boolean;
+
+  @ApiProperty({ type: "string", nullable: true, description: "The member record this login is linked to, if any" })
+  myMemberId!: string | null;
 }
 
 // A transfer request the member filed that an admin hasn't decided yet (PENDING / CORRECTION_REQUIRED): lets the portal
