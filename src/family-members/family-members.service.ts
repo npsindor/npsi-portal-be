@@ -8,6 +8,7 @@ import type { UserRow } from "../common/session/session.service.js";
 import { randomId } from "../common/utils/crypto.js";
 import { parseDate } from "../common/utils/dates.js";
 import { assertNoMarkup } from "../common/utils/markup.js";
+import { maskPersonal } from "../common/utils/mask.js";
 import { isHeadRelationship, memberIdPrefix, nextMemberIds } from "../common/utils/member-ids.js";
 import { pick } from "../common/utils/objects.js";
 import { OWN_UPLOAD_URL } from "../common/utils/uploads.js";
@@ -199,7 +200,8 @@ export class FamilyMembersService {
       return updated;
     });
     if (!row) throw new ApiError(404, "Record not found");
-    return toFamilyMemberVo(row);
+    // A sub-admin approving another family's member gets it back masked, like the list they work from.
+    return staff ? maskPersonal(toFamilyMemberVo(row)) : toFamilyMemberVo(row);
   }
 
   // { status } alone, from a staff member whose FAMILIES access covers this member's family: allowed (true). Any other

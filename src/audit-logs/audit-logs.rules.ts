@@ -15,6 +15,7 @@ export const SNAPSHOT_MODELS: Record<string, { model: string; param: string; key
   "/announcements/:id": { model: "announcement", param: "id" },
   "/notifications/:id": { model: "notification", param: "id" },
   "/feedback/:id": { model: "feedback", param: "id" },
+  "/birthday-wishes/:id": { model: "birthdayWish", param: "id" },
   "/samitis/:id": { model: "samiti", param: "id" },
   "/samiti-members/:id": { model: "samitiMember", param: "id" },
   "/rules/:id": { model: "rule", param: "id" },

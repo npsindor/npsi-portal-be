@@ -200,6 +200,7 @@ export const setup = async () => {
       SMTP_FROM: "",
       RECAPTCHA_SECRET_KEY: "",
       ADMIN_LOGIN_CODE: "false",
+      BIRTHDAY_GREETINGS_JOB: "false",
       ADMIN_NOTIFICATION_EMAILS: "admin-notify@test.local",
       LOG_REQUESTS: "false",
     },

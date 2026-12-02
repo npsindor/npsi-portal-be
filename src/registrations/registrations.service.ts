@@ -48,6 +48,9 @@ export const ALREADY_IN_FAMILY = "Your account already belongs to an active fami
 
 // Account-first registration: a logged-in (mobile-verified) user submits the short family or student form
 // with proof of the UPI payment; admins verify the payment, then approve the application as before.
+// Submitting a family or student registration needs a mobile proven by a code (an email sign-up verifies it later).
+export const MOBILE_VERIFY_FIRST = "Verify your mobile number first: we send a code to it. Then submit the registration.";
+
 @Injectable()
 export class RegistrationsService {
   constructor(
@@ -83,6 +86,9 @@ export class RegistrationsService {
     assertNoMarkup(dto);
     const type = dto.type as RegistrationType;
     const mobile = this.mobileOf(user);
+    // A new registration needs a mobile proven by a code (an email sign-up verifies it after logging in). A correction
+    // (resubmit) is not held back by this. Skipped while SMS codes aren't set up at all.
+    if (this.messaging.otpConfigured() && !user.phoneVerified) throw new ApiError(400, MOBILE_VERIFY_FIRST);
     const dob = this.birthDate(dto.dob, dto.type as RegistrationType);
     if (type === "STUDENT" && dto.city !== STUDENT_CITY) throw new ApiError(400, STUDENT_INDORE_ERROR);
     // A Family Member account can't also become a student: the student needs their own Student Login. (A student who

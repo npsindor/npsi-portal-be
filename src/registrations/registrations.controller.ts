@@ -43,6 +43,7 @@ import { ErrorVo } from "../common/filters/error.vo.js";
 import { AdminGuard, UserGuard } from "../common/guards/auth.guards.js";
 import { uploadDailyLimiter, uploadLimiter } from "../common/rate-limit/limiters.js";
 import type { UserRow } from "../common/session/session.service.js";
+import { forViewer } from "../common/utils/mask.js";
 import { LookupsModule } from "../lookups/lookups.module.js";
 import { NotificationsModule } from "../notifications/notifications.module.js";
 import { StudentApplicationsModule } from "../student-applications/student-applications.module.js";
@@ -114,8 +115,8 @@ export class RegistrationsController {
   @ApiOperation({ summary: "Registration-fee payments with applicant details — admin only" })
   @ApiOkResponse({ description: "Payments, newest first" })
   @ApiForbiddenResponse({ type: ErrorVo })
-  payments(@Query() query: RegistrationPaymentsQueryDto, @CurrentAdminScope() scope: AdminScope) {
-    return this.service.payments(query, scope);
+  async payments(@Query() query: RegistrationPaymentsQueryDto, @CurrentAdminScope() scope: AdminScope) {
+    return forViewer(scope.superAdmin, await this.service.payments(query, scope));
   }
 
   @Post("registration-payments/:id/review")
@@ -128,8 +129,8 @@ export class RegistrationsController {
   @ApiNotFoundResponse({ type: ErrorVo })
   @ApiConflictResponse({ type: ErrorVo, description: "Not allowed from the current payment status" })
   @ApiForbiddenResponse({ type: ErrorVo })
-  review(@Param("id") id: string, @Body() dto: PaymentReviewDto, @CurrentUser() user: UserRow, @CurrentAdminScope() scope: AdminScope) {
-    return this.service.reviewPayment(id, dto, user, scope);
+  async review(@Param("id") id: string, @Body() dto: PaymentReviewDto, @CurrentUser() user: UserRow, @CurrentAdminScope() scope: AdminScope) {
+    return forViewer(scope.superAdmin, await this.service.reviewPayment(id, dto, user, scope));
   }
 
   @Patch("registration-payments/:id")

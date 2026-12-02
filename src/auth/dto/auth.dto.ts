@@ -119,3 +119,25 @@ export class MobileRegisterDto {
   @ApiPropertyOptional({ example: "member@example.com" }) @IsOptional() email?: string;
   @ApiPropertyOptional({ example: "Ram Patidar" }) @IsOptional() fullName?: string;
 }
+
+// "Login or Sign up": a mobile number (default) or an email (existing accounts).
+export class LoginCodeDto {
+  @ApiPropertyOptional({ example: "9876543210", description: "The mobile number; leave out when using email" }) @IsOptional() mobile?: string;
+  @ApiPropertyOptional({ example: "member@example.com", description: "Instead of the mobile: an existing account's email" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({ description: "Google reCAPTCHA v3 token" }) @IsOptional() recaptchaToken?: string;
+}
+
+export class LoginCodeCheckDto {
+  @ApiPropertyOptional({ example: "9876543210" }) @IsOptional() mobile?: string;
+  @ApiPropertyOptional({ example: "member@example.com" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({ example: "123456" }) @IsOptional() code?: string;
+}
+
+export class SignUpDto {
+  @ApiPropertyOptional({ example: "9876543210" }) @IsOptional() mobile?: string;
+  @ApiPropertyOptional({ example: "member@example.com", description: "Instead of the mobile: the email the code went to" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({ description: "verificationToken from POST /auth/login-codes/verifications (status NEW_ACCOUNT)" })
+  @IsOptional()
+  verificationToken?: string;
+  @ApiPropertyOptional({ example: "Ram Patidar" }) @IsOptional() fullName?: string;
+}

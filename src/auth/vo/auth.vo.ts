@@ -11,6 +11,8 @@ export class PublicUserVo {
   @ApiProperty({ description: "The mobile number was proven with a code sent to it (WhatsApp / SMS)" }) phoneVerified: boolean;
   @ApiProperty({ example: "user", enum: ["user", "admin"], nullable: true }) role: string | null;
   @ApiProperty({ type: "string", nullable: true, description: "Profile photo URL" }) photoUrl: string | null;
+  @ApiProperty({ description: "false for an account created with a code only: Settings sets a first password without a current one" })
+  hasPassword: boolean;
 
   static from(user: UserRow): PublicUserVo {
     return {
@@ -21,6 +23,7 @@ export class PublicUserVo {
       phoneVerified: Boolean(user.phone && user.phoneVerified),
       role: user.role,
       photoUrl: user.photoUrl,
+      hasPassword: Boolean(user.passwordHash),
     };
   }
 }
@@ -94,3 +97,19 @@ export class MobileOtpVo {
 export class MobileVerificationVo {
   @ApiProperty({ description: "Single-use token for registration or password reset, valid 15 minutes" }) verificationToken: string;
 }
+
+export class LoginCodeVo {
+  @ApiProperty({ example: true }) ok: true;
+  @ApiProperty({ enum: ["WHATSAPP", "SMS", "EMAIL", "DEV"], description: "Where the code was sent" }) channel: string;
+  @ApiProperty({ example: 600 }) expiresInSeconds: number;
+}
+
+// The code was right: an existing account is logged in (session cookie set), or a new mobile number may create one.
+export class LoginCodeResultVo {
+  @ApiProperty({ enum: ["LOGGED_IN", "NEW_ACCOUNT"] }) status: "LOGGED_IN" | "NEW_ACCOUNT";
+  @ApiProperty({ type: PublicUserVo, required: false }) user?: PublicUserVo;
+  @ApiProperty({ type: AccountVo, required: false }) account?: AccountVo;
+  @ApiProperty({ required: false, description: "NEW_ACCOUNT: send it to POST /auth/signups with the name (valid 15 minutes)" })
+  verificationToken?: string;
+}
+export type LoginCodeResult = LoginCodeResultVo & { accessToken?: string };

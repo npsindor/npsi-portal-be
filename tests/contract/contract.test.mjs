@@ -12,7 +12,7 @@ const api = (key, args = [], opts = {}) => {
   return call(method, url, opts);
 };
 const YEAR = new Date().getFullYear();
-const PUBLIC_USER_KEYS = ["email", "fullName", "id", "phone", "phoneVerified", "photoUrl", "role"];
+const PUBLIC_USER_KEYS = ["email", "fullName", "hasPassword", "id", "phone", "phoneVerified", "photoUrl", "role"];
 const keys = (obj) => Object.keys(obj).sort();
 const assertError = (res, status, message) => {
   assert.equal(res.status, status, `expected ${status}, got ${res.status}: ${JSON.stringify(res.body)}`);
@@ -130,7 +130,16 @@ describe("auth: register", () => {
     assert.deepEqual(keys(res.body.user), PUBLIC_USER_KEYS);
     assert.deepEqual(
       { ...res.body.user, id: undefined },
-      { id: undefined, email: "new.user@test.local", fullName: "New User", phone: "9811111111", phoneVerified: false, role: "user", photoUrl: null },
+      {
+        id: undefined,
+        email: "new.user@test.local",
+        fullName: "New User",
+        phone: "9811111111",
+        phoneVerified: false,
+        role: "user",
+        photoUrl: null,
+        hasPassword: true,
+      },
     );
     const [row] = await query("SELECT is_verified, otp_hash FROM users WHERE id = ?", [res.body.user.id]);
     assert.equal(row.is_verified, 0);
@@ -239,6 +248,7 @@ describe("auth: me and logout", () => {
       id: IDS.memberUser,
       email: "member@test.local",
       fullName: "member",
+      hasPassword: true,
       phone: "9100000002",
       phoneVerified: true,
       role: "user",
@@ -1339,6 +1349,158 @@ describe("a registered member is recognised everywhere (never asked to register 
   });
 });
 
+describe("birthday wishes: anyone wishes today's birthdays; the family reads them; the super admin moderates", () => {
+  const ids = [];
+  let n = 0;
+  const rid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
+  const send = (body, opts = {}) =>
+    api("sendBirthdayWish", [], opts).send({ recipientMemberId: "bd-wish", message: "Happy Birthday!", clientRequestId: rid(), ...body });
+  test("public visitor and member wishes, kept by member id, private details never shown to the family", async () => {
+    const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
+    await query("INSERT INTO family_members (id, family_id, name, relationship, dob, status) VALUES ('bd-wish', ?, 'Wish Child', 'Daughter', ?, 'ACTIVE')", [
+      FAMILY1,
+      `2015-${today.md}`,
+    ]);
+    try {
+      // Only someone on today's birthday list (by member id) can be wished.
+      assertError(await send({ recipientMemberId: IDS.member2, senderName: "Amit" }), 400, /only on the day of the birthday/);
+      assertError(await send({ recipientMemberId: "Wish Child", senderName: "Amit" }), 400, /only on the day of the birthday/);
+      // A public visitor: name required; the IP address is stored, never returned.
+      assertError(await send({ senderName: "" }), 400, "Please enter your name.");
+      assertError(await send({ senderName: "Amit", message: "" }), 400, "Please write your birthday message.");
+      const request = rid();
+      const visitor = await send(
+        { senderName: " Amit  Sharma ", message: "Happy Birthday! Wishing you a wonderful year.", clientRequestId: request },
+        { ip: "203.0.113.50" },
+      );
+      assert.equal(visitor.status, 201, JSON.stringify(visitor.body));
+      assert.deepEqual([visitor.body.senderName, visitor.body.senderType, visitor.body.recipientName], ["Amit Sharma", "PUBLIC", "Wish Child"]);
+      assert.equal("ipAddress" in visitor.body, false);
+      ids.push(visitor.body.id);
+      // A double click (same request id) returns the same wish.
+      const again = await send(
+        { senderName: "Amit Sharma", message: "Happy Birthday! Wishing you a wonderful year.", clientRequestId: request },
+        { ip: "203.0.113.50" },
+      );
+      assert.deepEqual([again.status, again.body.id], [200, visitor.body.id]);
+      const [stored] = await query("SELECT ip_address, sender_type, recipient_family_id FROM birthday_wishes WHERE id = ?", [visitor.body.id]);
+      assert.deepEqual([stored.ip_address, stored.sender_type, stored.recipient_family_id], ["203.0.113.50", "PUBLIC", FAMILY1]);
+      // A logged-in member: their account name, whatever is typed.
+      const member = await send({ senderName: "Fake Name", message: "जन्मदिन की हार्दिक शुभकामनाएँ!" }, { token: TOKENS.other });
+      assert.equal(member.status, 201, JSON.stringify(member.body));
+      assert.equal(member.body.senderType, "MEMBER");
+      assert.notEqual(member.body.senderName, "Fake Name");
+      ids.push(member.body.id);
+      // At most 3 per sender per birthday.
+      for (const message of ["Two", "Three"]) assert.equal((await send({ message }, { token: TOKENS.other })).status, 201);
+      assertError(await send({ message: "Four" }, { token: TOKENS.other }), 429, /already sent wishes/);
+
+      // The birthday family sees them, newest first, names and messages only.
+      assertError(await api("myBirthdayWishes"), 401, "Authentication required.");
+      const mine = await api("myBirthdayWishes", [], { token: TOKENS.member });
+      assert.equal(mine.status, 200);
+      assert.equal(mine.body.total, 4);
+      assert.deepEqual(
+        mine.body.members.map((m) => [m.memberId, m.total]),
+        [["bd-wish", 4]],
+      );
+      assert.ok(mine.body.wishes.some((w) => w.senderName === "Amit Sharma" && w.senderType === "PUBLIC"));
+      for (const key of ["ipAddress", "senderUserId", "senderMemberId", "senderFamilyId"]) assert.equal(key in mine.body.wishes[0], false);
+      // Another family never sees them.
+      assert.equal((await api("myBirthdayWishes", [], { token: TOKENS.other })).body.total, 0);
+
+      // Super admin only: everything, with the visitor's IP; hide (audit log), show, delete (audit log).
+      assertError(await api("birthdayWishes", [], { token: TOKENS.member }), 403, /.+/);
+      const all = await api("birthdayWishes", ["?recipientMemberId=bd-wish&senderType=PUBLIC"], { token: TOKENS.admin });
+      assert.deepEqual(
+        all.body.map((w) => [w.senderName, w.ipAddress]),
+        [["Amit Sharma", "203.0.113.50"]],
+      );
+      assertError(await api("moderateBirthdayWish", [visitor.body.id], { token: TOKENS.member }).send({ moderationStatus: "HIDDEN" }), 403, /.+/);
+      const hidden = await api("moderateBirthdayWish", [visitor.body.id], { token: TOKENS.admin }).send({ moderationStatus: "HIDDEN", moderationNote: "spam" });
+      assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
+      assert.equal(hidden.body.moderationStatus, "HIDDEN");
+      assert.equal((await api("myBirthdayWishes", [], { token: TOKENS.member })).body.total, 3);
+      assert.equal(
+        (await api("moderateBirthdayWish", [visitor.body.id], { token: TOKENS.admin }).send({ moderationStatus: "VISIBLE" })).body.moderationStatus,
+        "VISIBLE",
+      );
+      assert.equal((await api("deleteBirthdayWish", [member.body.id], { token: TOKENS.admin })).status, 204);
+      const [{ actions }] = await query(
+        "SELECT GROUP_CONCAT(action ORDER BY created_at, action) AS actions FROM audit_logs WHERE resource LIKE 'birthday-wishes%' AND record_id IN (?, ?)",
+        [visitor.body.id, member.body.id],
+      );
+      assert.deepEqual(actions.split(",").sort(), ["DELETE", "HIDE", "SHOW"]);
+    } finally {
+      await query("DELETE FROM birthday_wishes WHERE recipient_member_id = 'bd-wish'");
+      await query("DELETE FROM family_members WHERE id = 'bd-wish'");
+    }
+  });
+});
+
+describe("birthday greetings: the Sangathan's email and SMS, texts edited by the super admin", () => {
+  test("super admin only; texts saved and previewed; today's birthdays get one greeting per channel, to the head when the member has no contact", async () => {
+    assertError(await api("greetingSettings", [], { token: TOKENS.member }), 403, /.+/);
+    assertError(await api("greetingRun"), 401, "Authentication required.");
+    const settings = (await api("greetingSettings", [], { token: TOKENS.admin })).body;
+    assert.equal(settings.emailEnabled, true);
+    assert.match(settings.emailSubject, /\{name\}/);
+    assert.deepEqual(settings.placeholders, ["{name}", "{firstName}", "{sangathan}"]);
+    assert.equal(settings.emailConfigured, false, "no SMTP in the test server");
+    assert.equal(settings.smsChannel, null);
+    assert.equal(settings.automatic, false, "the job is off outside the live server");
+
+    assertError(await api("saveGreetingSettings", [], { token: TOKENS.admin }).send({ ...settings, sendHour: 30 }), 400, /sendHour/);
+    const texts = { emailSubject: "Happy Birthday {name}!", emailBody: "Dear {firstName},\n\nBest wishes from {sangathan}.", smsText: "Happy Birthday {name}" };
+    const saved = await api("saveGreetingSettings", [], { token: TOKENS.admin }).send({ ...texts, emailEnabled: true, smsEnabled: true, sendHour: 7 });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual([saved.body.emailSubject, saved.body.sendHour], ["Happy Birthday {name}!", 7]);
+    const preview = (await api("greetingPreview", [], { token: TOKENS.admin }).send({ ...texts, name: "Neha <b>Patidar</b>" })).body;
+    assert.equal(preview.subject, "Happy Birthday Neha <b>Patidar</b>!");
+    assert.ok(preview.html.includes("Dear Neha"));
+    assert.ok(preview.html.includes("https://npsindore.org/assets/logo-BlIkw541.png"), "the Sangathan's logo");
+    assert.ok(!preview.html.includes("<b>Patidar"), "names are escaped in the email");
+    assert.equal(preview.sms, "Happy Birthday Neha <b>Patidar</b>");
+    const testMail = (await api("greetingTest", [], { token: TOKENS.admin }).send(texts)).body;
+    assert.deepEqual([testMail.sent, testMail.detail], [false, "Email (SMTP) is not set up on the server."]);
+
+    const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
+    await query(
+      `INSERT INTO family_members (id, family_id, name, relationship, dob, mobile, email, status) VALUES
+        ('gr-own', ?, 'Greeting Own', 'Brother', ?, '9811112222', 'own@test.local', 'ACTIVE'),
+        ('gr-child', ?, 'Greeting Child', 'Son', ?, NULL, NULL, 'PENDING'),
+        ('gr-gone', ?, 'Greeting Gone', 'Son', ?, NULL, NULL, 'INACTIVE')`,
+      [FAMILY1, `1990-${today.md}`, FAMILY1, `2016-${today.md}`, FAMILY1, `2000-${today.md}`],
+    );
+    try {
+      const day = (await api("greetingDay", [], { token: TOKENS.admin })).body;
+      const person = (id) => day.people.find((p) => p.memberId === id);
+      assert.deepEqual([person("gr-own").email, person("gr-own").emailToHead, person("gr-own").mobile], ["own@test.local", false, "9811112222"]);
+      assert.deepEqual([person("gr-child").name, person("gr-child").email, person("gr-child").emailToHead], ["Greeting Child", "member@test.local", true]);
+      assert.equal(person("gr-child").mobile, "9200000001", "the family's contact number");
+      assert.equal(person("gr-gone"), undefined, "an inactive member is not greeted");
+      assert.equal(person("gr-own").emailStatus.status, "WAITING");
+
+      const run = (await api("greetingRun", [], { token: TOKENS.admin })).body;
+      assert.equal(run.due, true);
+      const after = (await api("greetingDay", [], { token: TOKENS.admin })).body;
+      const own = after.people.find((p) => p.memberId === "gr-own");
+      assert.deepEqual([own.emailStatus.status, own.emailStatus.detail], ["SKIPPED", "Email (SMTP) is not set up on the server."]);
+      assert.deepEqual([own.smsStatus.status, own.smsStatus.detail], ["SKIPPED", "SMS / WhatsApp is not set up on the server."]);
+      const [{ n }] = await query("SELECT COUNT(*) AS n FROM birthday_greetings WHERE member_id IN ('gr-own', 'gr-child')");
+      assert.equal(Number(n), 4, "one row per member and channel");
+      await api("greetingRun", [], { token: TOKENS.admin });
+      const [{ again }] = await query("SELECT COUNT(*) AS again FROM birthday_greetings WHERE member_id IN ('gr-own', 'gr-child')");
+      assert.equal(Number(again), 4, "running again never sends twice");
+      const [childEmail] = await query("SELECT recipient, sent_to_head FROM birthday_greetings WHERE member_id = 'gr-child' AND channel = 'EMAIL'");
+      assert.deepEqual([childEmail.recipient, Number(childEmail.sent_to_head)], ["member@test.local", 1]);
+    } finally {
+      await query("DELETE FROM family_members WHERE id IN ('gr-own', 'gr-child', 'gr-gone')");
+      await query("DELETE FROM birthday_greeting_settings");
+    }
+  });
+});
+
 describe("audit log: every deletion is recorded; only the super admin reads it", () => {
   test("a member deleting their family member is logged with who, what and a copy of the record", async () => {
     const added = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
@@ -1868,6 +2030,65 @@ describe("admin dashboard charts and admin access (roles)", () => {
   });
 });
 
+describe("data masking: only the super admin sees full personal details", () => {
+  const masked = (value) => typeof value === "string" && value.includes("*");
+  test("a sub-admin gets other families' mobile, email, address and date of birth masked; the super admin gets them in full", async () => {
+    await query("UPDATE family_members SET dob = '1990-04-05', address = '12 MG Road, Rau' WHERE id = ?", [IDS.member2]);
+    const saved = await api("saveAdminAccess", [IDS.memberUser], { token: TOKENS.admin }).send({
+      areas: ["REGISTRATIONS", "STUDENT_REGISTRATIONS", "PAYMENTS", "FAMILIES"],
+      allVillages: true,
+      villages: [],
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    try {
+      const staffFamilies = (await api("list", ["Family"], { token: TOKENS.member })).body;
+      const fullFamilies = (await api("list", ["Family"], { token: TOKENS.admin })).body;
+      const other = (rows) => rows.find((f) => f.familyId === FAMILY2);
+      assert.ok(other(fullFamilies).contactNumber && !masked(other(fullFamilies).contactNumber));
+      assert.match(other(staffFamilies).contactNumber, /^\d{2}\*+\d{2}$/);
+      assert.match(other(staffFamilies).email, /^.{1,2}\*{4}@/);
+      assert.equal(other(staffFamilies).familyName, other(fullFamilies).familyName, "names stay readable");
+
+      const staffMember = (await api("list", ["FamilyMember", `?familyId=${FAMILY2}`], { token: TOKENS.member })).body.find((m) => m.id === IDS.member2);
+      const fullMember = (await api("list", ["FamilyMember", `?familyId=${FAMILY2}`], { token: TOKENS.admin })).body.find((m) => m.id === IDS.member2);
+      assert.deepEqual([fullMember.dob, fullMember.address], ["1990-04-05", "12 MG Road, Rau"]);
+      assert.deepEqual([staffMember.dob, staffMember.address, staffMember.name], ["1990-**-**", "****, Rau", fullMember.name]);
+      if (fullMember.mobile) assert.ok(masked(staffMember.mobile));
+
+      const staffApps = (await api("list", ["Application"], { token: TOKENS.member })).body;
+      for (const app of staffApps) {
+        if (app.mobile) assert.ok(masked(app.mobile), "registration mobile masked");
+        if (app.email) assert.ok(masked(app.email), "registration email masked");
+      }
+      const fullApps = (await api("list", ["Application"], { token: TOKENS.admin })).body;
+      assert.ok(
+        fullApps.some((app) => app.mobile && !masked(app.mobile)),
+        "the super admin sees them in full",
+      );
+    } finally {
+      await api("removeAdminAccess", [IDS.memberUser], { token: TOKENS.admin });
+      await query("UPDATE family_members SET dob = NULL, address = NULL WHERE id = ?", [IDS.member2]);
+    }
+  });
+  test("room hunting: a logged-out visitor never gets an owner's mobile, email or address; a logged-in account does (as the owner chose)", async () => {
+    await query(
+      `INSERT INTO rental_listings (id, reference, client_request_id, user_id, property_type, type_key, rent_amount, area, area_key, address, show_address,
+        contact_name, contact_mobile, contact_email, show_mobile, show_email, status, expires_at, approved_at, created_at, updated_at)
+       VALUES ('rl-mask', 'RL-MASK', '00000000-0000-4000-8000-00000000mask', ?, '1 BHK', '1 bhk', 5000, 'Rau', 'rau', '5 Lake View, Rau', 1,
+        'Owner One', '9811111199', 'owner@test.local', 1, 1, 'APPROVED', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 DAY), UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+      [IDS.memberUser],
+    );
+    try {
+      const anonymous = (await api("roomListings")).body.items.find((item) => item.id === "rl-mask");
+      assert.deepEqual([anonymous.mobile, anonymous.email, anonymous.address, anonymous.loginToSeeContact], [null, null, null, true]);
+      const member = (await api("roomListings", [], { token: TOKENS.other })).body.items.find((item) => item.id === "rl-mask");
+      assert.deepEqual([member.mobile, member.email, member.address, member.loginToSeeContact], ["9811111199", "owner@test.local", "5 Lake View, Rau", false]);
+    } finally {
+      await query("DELETE FROM rental_listings WHERE id = 'rl-mask'");
+    }
+  });
+});
+
 describe("team member order", () => {
   test("only admins arrange a team; unknown sections and members are refused", async () => {
     assertError(await api("teamMemberOrder", ["ems-core-team"], { token: TOKENS.member }).send({ ids: [] }), 403, "Admin access required.");
@@ -2170,6 +2391,18 @@ describe("security findings (final5 report)", () => {
       mobile: "9100000002",
     });
     assert.deepEqual([child.body.status, child.body.linkPending], ["ACTIVE", false], "the head's own mobile on a child links at once");
+    // The head's mobile on two cards (head and child): the head's login points at the head's own card. (The seeded head
+    // card moved to another family in the transfer test, so this family gets its head card here: allowed while it has none.)
+    const headCard = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
+      familyId: FAMILY1,
+      name: "Head Card",
+      relationship: "Head",
+      mobile: "9100000002",
+    });
+    assert.equal(headCard.status, 201, JSON.stringify(headCard.body));
+    const mine = await api("myFamily", [], { token: TOKENS.member });
+    assert.deepEqual([mine.body.myMemberId, mine.body.canManageMembers], [headCard.body.id, true]);
+    await query("DELETE FROM family_members WHERE id = ?", [headCard.body.id]);
     for (const id of [again.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
   });
   test("4: the head shows or hides the family on the home page (on by default); nobody else can", async () => {
@@ -2187,6 +2420,79 @@ describe("security findings (final5 report)", () => {
     );
     assert.equal((await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: true })).body.showOnHome, true);
     assert.ok((await heads()).includes("Member Head"));
+  });
+  test("Login or Sign up: a code to the mobile logs an existing account in, or a new number signs up with its name", async () => {
+    const hash = (value) => createHash("sha256").update(value).digest("hex");
+    // MSG91 is off here: the code a phone would get is put in place directly.
+    const codeFor = (mobile) =>
+      query(
+        "INSERT INTO otp_challenges (id, mobile_digits, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'SMS', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+        [mobile, hash("246810")],
+      );
+    // An existing account (verified mobile) logs straight in: session cookie, account type from its records.
+    await codeFor("9100000007");
+    assertError(await api("loginCodeVerify").send({ mobile: "9100000007", code: "000000" }), 400, "Invalid or expired verification code.");
+    const known = await api("loginCodeVerify").send({ mobile: "+91 91000 00007", code: "246810" });
+    assert.equal(known.status, 200, JSON.stringify(known.body));
+    assert.deepEqual([known.body.status, known.body.user.email], ["LOGGED_IN", "nofamily@test.local"]);
+    assert.match(String(known.headers["set-cookie"]), /npsi_session=/);
+    // A new number: the code proves it; the name creates the account (no email, no password) and logs it in.
+    await codeFor("9100000099");
+    const fresh = await api("loginCodeVerify").send({ mobile: "9100000099", code: "246810" });
+    assert.deepEqual([fresh.status, fresh.body.status, fresh.body.user], [200, "NEW_ACCOUNT", undefined], JSON.stringify(fresh.body));
+    assert.equal(fresh.headers["set-cookie"], undefined, "not logged in before the account exists");
+    assertError(
+      await api("signUp").send({ mobile: "9100000099", verificationToken: fresh.body.verificationToken, fullName: " " }),
+      400,
+      "Enter your full name.",
+    );
+    const created = await api("signUp").send({ mobile: "9100000099", verificationToken: fresh.body.verificationToken, fullName: " New  Member " });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual([created.body.user.fullName, created.body.user.email, created.body.account.type], ["New Member", null, "NONE"]);
+    assert.match(String(created.headers["set-cookie"]), /npsi_session=/);
+    const [row] = await query("SELECT email, password_hash, phone, phone_verified, is_verified FROM users WHERE phone = '9100000099'");
+    assert.deepEqual([row.email, row.password_hash, row.phone, Number(row.phone_verified), Number(row.is_verified)], [null, null, "9100000099", 1, 1]);
+    assertError(
+      await api("signUp").send({ mobile: "9100000099", verificationToken: fresh.body.verificationToken, fullName: "Again" }),
+      409,
+      "This mobile number is already registered.",
+    );
+    // The same number again now logs in instead of signing up.
+    await codeFor("9100000099");
+    assert.equal((await api("loginCodeVerify").send({ mobile: "9100000099", code: "246810" })).body.status, "LOGGED_IN");
+    await query("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE phone = '9100000099')");
+    await query("DELETE FROM users WHERE phone = '9100000099'");
+  });
+  test("Login or Sign up by email: an existing account logs in, a new email signs up (mobile verified later); administrators use the password", async () => {
+    const hash = (value) => createHash("sha256").update(value).digest("hex");
+    // No mail server here: the code an inbox would get is put in place directly.
+    const codeFor = (email) =>
+      query(
+        "INSERT INTO otp_challenges (id, email, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'EMAIL', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+        [email, hash("135790")],
+      );
+    await codeFor("nofamily@test.local");
+    assertError(await api("loginCodeVerify").send({ email: "nofamily@test.local", code: "000000" }), 400, "Invalid or expired verification code.");
+    const known = await api("loginCodeVerify").send({ email: "NoFamily@Test.Local", code: "135790" });
+    assert.deepEqual([known.status, known.body.status, known.body.user?.email], [200, "LOGGED_IN", "nofamily@test.local"], JSON.stringify(known.body));
+    await codeFor("brand.new@test.local");
+    const fresh = await api("loginCodeVerify").send({ email: "brand.new@test.local", code: "135790" });
+    assert.deepEqual([fresh.body.status, fresh.headers["set-cookie"]], ["NEW_ACCOUNT", undefined], JSON.stringify(fresh.body));
+    const created = await api("signUp").send({ email: "brand.new@test.local", verificationToken: fresh.body.verificationToken, fullName: "Brand New" });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual([created.body.user.email, created.body.user.phone, created.body.user.phoneVerified], ["brand.new@test.local", null, false]);
+    assertError(
+      await api("signUp").send({ email: "brand.new@test.local", verificationToken: fresh.body.verificationToken, fullName: "Again" }),
+      409,
+      "An account with this email already exists.",
+    );
+    assertError(
+      await api("loginCode").send({ email: "admin@test.local" }),
+      403,
+      'Administrators log in with their password and the sign-in code. Choose "Login with password".',
+    );
+    await query("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = 'brand.new@test.local')");
+    await query("DELETE FROM users WHERE email = 'brand.new@test.local'");
   });
   test("30: removing a member closes its open transfer request", async () => {
     const kid = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Transfer Kid", relationship: "Son" });

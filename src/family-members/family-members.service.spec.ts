@@ -134,7 +134,11 @@ describe("FamilyMembersService", () => {
   });
   test("one head per family: the head's login may add the head record only while the family has none", async () => {
     const none = build();
-    assert.equal((await none.service.create({ familyId: FAM, name: "Me", relationship: "Head" }, member())).relationship, "Head", "an older family without one");
+    assert.equal(
+      (await none.service.create({ familyId: FAM, name: "Me", relationship: "Head" }, member())).relationship,
+      "Head",
+      "an older family without one",
+    );
     const { service } = build({ members: [{ id: "m-head", familyId: FAM, relationship: "Head", status: "ACTIVE" }] });
     await rejectsWith(service.create({ familyId: FAM, name: "Second", relationship: "Head" }, member()), 403, ONE_HEAD);
     const added = await service.create({ familyId: FAM, name: "Sibling", relationship: "Daughter" }, member());

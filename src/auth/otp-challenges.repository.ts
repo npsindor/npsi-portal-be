@@ -8,7 +8,8 @@ export class OtpChallengesRepository {
 
   create(data: {
     id: string;
-    mobileDigits: string;
+    mobileDigits?: string | null;
+    email?: string | null;
     purpose: string;
     codeHash: string;
     channel: string;
@@ -24,6 +25,21 @@ export class OtpChallengesRepository {
 
   latest(mobileDigits: string, purpose: string): Promise<OtpChallenge | null> {
     return this.prisma.otpChallenge.findFirst({ where: { mobileDigits, purpose }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  }
+
+  // Codes sent to an email (Login or Sign up by email).
+  countSinceForEmail(email: string, since: Date): Promise<number> {
+    return this.prisma.otpChallenge.count({ where: { email, createdAt: { gte: since } } });
+  }
+
+  latestForEmail(email: string, purpose: string): Promise<OtpChallenge | null> {
+    return this.prisma.otpChallenge.findFirst({ where: { email, purpose }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+  }
+
+  async consumeForEmail(tokenHash: string, email: string, purpose: string): Promise<boolean> {
+    const where = { tokenHash, email, purpose, usedAt: null, tokenExpiresAt: { gt: new Date() } };
+    const { count } = await this.prisma.otpChallenge.updateMany({ where, data: { usedAt: new Date() } });
+    return count === 1;
   }
 
   async addAttempt(id: string): Promise<void> {

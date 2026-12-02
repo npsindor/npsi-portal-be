@@ -16,6 +16,7 @@ import { AdminAreaGuard, AdminAreaRoute, CurrentAdminScope } from "../common/adm
 import { type AdminScope } from "../common/admin-access/admin-scope.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
 import { AdminGuard } from "../common/guards/auth.guards.js";
+import { forViewer } from "../common/utils/mask.js";
 import { CreateFamilyDto, FamilyHomeVisibilityDto, FamilyListQueryDto, UpdateFamilyDto } from "./dto/families.dto.js";
 import { FamiliesService } from "./families.service.js";
 import { FamilyHomeVisibilityVo, FamilyVo } from "./vo/families.vo.js";
@@ -34,8 +35,8 @@ export class FamiliesController {
   @ApiBadRequestResponse({ type: ErrorVo, description: "Invalid order, limit or filter" })
   @ApiUnauthorizedResponse({ type: ErrorVo })
   @ApiForbiddenResponse({ type: ErrorVo })
-  list(@Query() query: FamilyListQueryDto, @CurrentAdminScope() scope: AdminScope): Promise<FamilyVo[]> {
-    return this.families.list(query, scope);
+  async list(@Query() query: FamilyListQueryDto, @CurrentAdminScope() scope: AdminScope): Promise<FamilyVo[]> {
+    return forViewer(scope.superAdmin, await this.families.list(query, scope));
   }
 
   @Post()

@@ -19,6 +19,7 @@ import { CurrentUser } from "../common/decorators/current-user.decorator.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
 import { AdminGuard, UserGuard } from "../common/guards/auth.guards.js";
 import type { UserRow } from "../common/session/session.service.js";
+import { forViewer } from "../common/utils/mask.js";
 import { CreateFamilyMemberDto, FamilyMemberBatchDto, FamilyMemberListQueryDto, UpdateFamilyMemberDto } from "./dto/family-members.dto.js";
 import { FamilyMembersService } from "./family-members.service.js";
 import { FamilyMemberVo } from "./vo/family-members.vo.js";
@@ -37,8 +38,8 @@ export class FamilyMembersController {
   @ApiBadRequestResponse({ type: ErrorVo, description: "Invalid order, limit or filter" })
   @ApiUnauthorizedResponse({ type: ErrorVo })
   @ApiForbiddenResponse({ type: ErrorVo })
-  list(@Query() query: FamilyMemberListQueryDto, @CurrentAdminScope() scope: AdminScope): Promise<FamilyMemberVo[]> {
-    return this.familyMembers.list(query, scope);
+  async list(@Query() query: FamilyMemberListQueryDto, @CurrentAdminScope() scope: AdminScope): Promise<FamilyMemberVo[]> {
+    return forViewer(scope.superAdmin, await this.familyMembers.list(query, scope));
   }
 
   @Post()

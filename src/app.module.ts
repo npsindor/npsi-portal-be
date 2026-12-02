@@ -6,6 +6,8 @@ import { AnnouncementsModule } from "./announcements/announcements.module.js";
 import { ApplicationsModule } from "./applications/applications.module.js";
 import { AuditLogsModule } from "./audit-logs/audit-logs.controller.js";
 import { AuthModule } from "./auth/auth.module.js";
+import { BirthdayGreetingsModule } from "./birthday-greetings/birthday-greetings.controller.js";
+import { BirthdayWishesModule } from "./birthday-wishes/birthday-wishes.module.js";
 import { BloodHelpModule } from "./blood-help/blood-help.controller.js";
 import { CommonModule } from "./common/common.module.js";
 import { CommunityPostsModule } from "./community-posts/community-posts.module.js";
@@ -63,6 +65,8 @@ import { UploadsModule } from "./uploads/uploads.module.js";
     BloodHelpModule,
     AuditLogsModule,
     HomeMembersModule,
+    BirthdayWishesModule,
+    BirthdayGreetingsModule,
     SagunCardsModule,
     EventMembersModule,
     SearchModule,

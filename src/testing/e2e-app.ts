@@ -52,6 +52,7 @@ export const startApp = async (): Promise<void> => {
     SMTP_PASS: "",
     RECAPTCHA_SECRET_KEY: "",
     ADMIN_LOGIN_CODE: "false",
+    BIRTHDAY_GREETINGS_JOB: "false",
   });
   const [{ AppModule }, { configureApp }, { PrismaService }] = await Promise.all([
     import("../app.module.js"),

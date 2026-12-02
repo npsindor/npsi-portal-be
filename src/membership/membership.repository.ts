@@ -43,13 +43,16 @@ export class MembershipRepository {
     const email = user.email?.trim().toLowerCase() || null;
     const phone = verifiedPhone(user);
     const contact = [...(email ? [{ email }] : []), ...(phone ? [{ mobileDigits: phone }] : [])];
-    const own = contact.length
-      ? await this.prisma.familyMember.findFirst({
+    // A number / email can sit on several cards (a child using the head's phone): the head's own card wins.
+    const cards = contact.length
+      ? await this.prisma.familyMember.findMany({
           where: { familyId, OR: contact, ...LINKED_MEMBER },
           select: { id: true, relationship: true },
           orderBy: { id: "asc" },
+          take: 20,
         })
-      : null;
+      : [];
+    const own = cards.find((card) => isHeadRelationship(card.relationship)) ?? cards[0] ?? null;
     const head =
       family?.ownerUserId === user.id ||
       Boolean(email && family?.email?.trim().toLowerCase() === email) ||

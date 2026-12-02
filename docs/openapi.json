@@ -2406,6 +2406,173 @@
         ]
       }
     },
+    "/api/v1/auth/login-codes": {
+      "post": {
+        "description": "Same answer whether or not the number / email has an account. Administrators log in with their password.",
+        "operationId": "AuthController_requestLoginCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCodeVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid mobile / email or reCAPTCHA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An administrator account (use the password login)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (auth and OTP routes)"
+          }
+        },
+        "summary": "Login or Sign up, step 1: send a code to a mobile number (any) or an email (existing accounts)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login-codes/verifications": {
+      "post": {
+        "description": "An existing account is logged in (session cookie); a new mobile number gets status NEW_ACCOUNT and a token for POST /auth/signups.",
+        "operationId": "AuthController_verifyLoginCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCodeCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCodeResultVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong or expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Disabled / suspended account, or an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (auth and OTP routes)"
+          }
+        },
+        "summary": "Login or Sign up, step 2: check the code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signups": {
+      "post": {
+        "operationId": "AuthController_signUp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Name missing or the mobile verification expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The mobile already has an account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (auth and OTP routes)"
+          }
+        },
+        "summary": "Login or Sign up, step 3 for a new mobile number: create the account with the name, and log it in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/mobile-registrations": {
       "post": {
         "operationId": "AuthController_registerWithMobile",
@@ -7664,7 +7831,7 @@
             "description": ""
           }
         },
-        "summary": "Public: approved, unexpired rental listings; contacts only as each owner chose",
+        "summary": "Public: approved, unexpired rental listings; contacts and address only to logged-in accounts, as each owner chose",
         "tags": [
           "Room Hunting"
         ]
@@ -7765,7 +7932,7 @@
             "description": ""
           }
         },
-        "summary": "Public: approved, unexpired room requirements; names shortened, contacts only with consent",
+        "summary": "Public: approved, unexpired room requirements; names shortened, contacts only with consent and only to logged-in accounts",
         "tags": [
           "Room Hunting"
         ]
@@ -9057,6 +9224,654 @@
         "summary": "Public: today's birthdays (India time) of members of the families shown on the home page",
         "tags": [
           "Home page"
+        ]
+      }
+    },
+    "/api/v1/birthday-wishes": {
+      "post": {
+        "description": "Public. Logged in: sent under the account's name. Public visitor: senderName and reCAPTCHA required; the IP address is kept for spam checks (super admin only). The same clientRequestId (or the same message again) returns the saved wish with 200.",
+        "operationId": "BirthdayWishesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBirthdayWishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already sent (same request or same message)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentBirthdayWishVo"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentBirthdayWishVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not on today's birthday list, missing name or message, reCAPTCHA failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "clientRequestId already used for another member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wishes from this sender",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send a birthday wish to a member on today's home page birthday list",
+        "tags": [
+          "birthday-wishes"
+        ]
+      },
+      "get": {
+        "description": "Super admin only.",
+        "operationId": "BirthdayWishesController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Rows to skip, for paging",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "-createdAt",
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "senderName",
+                "-senderName",
+                "moderationStatus",
+                "-moderationStatus"
+              ]
+            }
+          },
+          {
+            "name": "recipientMemberId",
+            "required": false,
+            "in": "query",
+            "description": "Exact recipient member id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "senderType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MEMBER",
+                "PUBLIC"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "VISIBLE",
+                "HIDDEN"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminBirthdayWishVo"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "All birthday wishes with sender details and public visitors' IP addresses",
+        "tags": [
+          "birthday-wishes"
+        ]
+      }
+    },
+    "/api/v1/me/birthday-wishes": {
+      "get": {
+        "operationId": "BirthdayWishesController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBirthdayWishesVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Birthday Wishes received by the members of the logged-in account's family (visible ones, newest first)",
+        "tags": [
+          "birthday-wishes"
+        ]
+      }
+    },
+    "/api/v1/birthday-wishes/{id}": {
+      "patch": {
+        "description": "Super admin only. Recorded in the audit log.",
+        "operationId": "BirthdayWishesController_moderate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Wish id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerateBirthdayWishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBirthdayWishVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hide a birthday wish (spam, abuse) or show it again",
+        "tags": [
+          "birthday-wishes"
+        ]
+      },
+      "delete": {
+        "description": "Super admin only. A copy is kept in the audit log.",
+        "operationId": "BirthdayWishesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Wish id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted (also when the id did not exist)"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a birthday wish",
+        "tags": [
+          "birthday-wishes"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/settings": {
+      "get": {
+        "operationId": "BirthdayGreetingsController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Settings with defaults, placeholders, emailConfigured, smsChannel (SMS | WHATSAPP | null)"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Greeting texts, channels on/off, send hour, and whether email / SMS are set up on the server",
+        "tags": [
+          "birthday-greetings"
+        ]
+      },
+      "put": {
+        "operationId": "BirthdayGreetingsController_save",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GreetingSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved settings"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the greeting texts and options",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/previews": {
+      "post": {
+        "operationId": "BirthdayGreetingsController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ subject, html, text, sms }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Render the email (subject, HTML, text) and SMS for these texts and a sample name",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/tests": {
+      "post": {
+        "operationId": "BirthdayGreetingsController_test",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ to, sent, detail }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send a test greeting email (these texts) to the admin's own email",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings": {
+      "get": {
+        "operationId": "BirthdayGreetingsController_day",
+        "parameters": [
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (India date); today by default",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ date, sendHour, people: [...] }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A day's birthdays (today by default): where each greeting goes and its email / SMS status",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/runs": {
+      "post": {
+        "operationId": "BirthdayGreetingsController_run",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "{ date, due, sent, failed, skipped }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send today's greetings now (only those not sent yet; never twice)",
+        "tags": [
+          "birthday-greetings"
         ]
       }
     },
@@ -15811,6 +16626,10 @@
             "type": "string",
             "nullable": true,
             "description": "Profile photo URL"
+          },
+          "hasPassword": {
+            "type": "boolean",
+            "description": "false for an account created with a code only: Settings sets a first password without a current one"
           }
         },
         "required": [
@@ -15820,7 +16639,8 @@
           "phone",
           "phoneVerified",
           "role",
-          "photoUrl"
+          "photoUrl",
+          "hasPassword"
         ]
       },
       "RegistrationVo": {
@@ -16001,6 +16821,117 @@
         "required": [
           "verificationToken"
         ]
+      },
+      "LoginCodeDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "example": "9876543210",
+            "description": "The mobile number; leave out when using email"
+          },
+          "email": {
+            "type": "string",
+            "example": "member@example.com",
+            "description": "Instead of the mobile: an existing account's email"
+          },
+          "recaptchaToken": {
+            "type": "string",
+            "description": "Google reCAPTCHA v3 token"
+          }
+        }
+      },
+      "LoginCodeVo": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "example": true
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "WHATSAPP",
+              "SMS",
+              "EMAIL",
+              "DEV"
+            ],
+            "description": "Where the code was sent"
+          },
+          "expiresInSeconds": {
+            "type": "number",
+            "example": 600
+          }
+        },
+        "required": [
+          "ok",
+          "channel",
+          "expiresInSeconds"
+        ]
+      },
+      "LoginCodeCheckDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "example": "9876543210"
+          },
+          "email": {
+            "type": "string",
+            "example": "member@example.com"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456"
+          }
+        }
+      },
+      "LoginCodeResultVo": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "LOGGED_IN",
+              "NEW_ACCOUNT"
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/PublicUserVo"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountVo"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "NEW_ACCOUNT: send it to POST /auth/signups with the name (valid 15 minutes)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "SignUpDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "example": "9876543210"
+          },
+          "email": {
+            "type": "string",
+            "example": "member@example.com",
+            "description": "Instead of the mobile: the email the code went to"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "verificationToken from POST /auth/login-codes/verifications (status NEW_ACCOUNT)"
+          },
+          "fullName": {
+            "type": "string",
+            "example": "Ram Patidar"
+          }
+        }
       },
       "MobileRegisterDto": {
         "type": "object",
@@ -16288,6 +17219,10 @@
             "nullable": true,
             "description": "Profile photo URL"
           },
+          "hasPassword": {
+            "type": "boolean",
+            "description": "false for an account created with a code only: Settings sets a first password without a current one"
+          },
           "account": {
             "$ref": "#/components/schemas/AccountVo"
           },
@@ -16309,6 +17244,7 @@
           "phoneVerified",
           "role",
           "photoUrl",
+          "hasPassword",
           "account",
           "adminAccess"
         ]
@@ -20210,6 +21146,351 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "CreateBirthdayWishDto": {
+        "type": "object",
+        "properties": {
+          "recipientMemberId": {
+            "type": "string",
+            "description": "The birthday member's id, as listed by GET /home-members/birthdays"
+          },
+          "senderName": {
+            "type": "string",
+            "description": "Public visitors: the name shown with the wish (2–80 characters). Ignored when logged in."
+          },
+          "message": {
+            "type": "string",
+            "description": "The wish, 2–500 characters"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "description": "A new UUID for each press of Submit: a repeated click or retry returns the same wish"
+          },
+          "recaptchaToken": {
+            "type": "string",
+            "description": "Required for public visitors"
+          }
+        },
+        "required": [
+          "recipientMemberId",
+          "message",
+          "clientRequestId"
+        ]
+      },
+      "SentBirthdayWishVo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderType": {
+            "type": "string",
+            "enum": [
+              "MEMBER",
+              "PUBLIC"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "recipientName",
+          "senderName",
+          "senderType",
+          "message",
+          "createdAt"
+        ]
+      },
+      "FamilyBirthdayWishMemberVo": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "memberId",
+          "name",
+          "membershipId",
+          "total"
+        ]
+      },
+      "FamilyBirthdayWishVo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientMemberId": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientMembershipId": {
+            "type": "string",
+            "nullable": true
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderType": {
+            "type": "string",
+            "enum": [
+              "MEMBER",
+              "PUBLIC"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "birthdayDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "recipientMemberId",
+          "recipientName",
+          "recipientMembershipId",
+          "senderName",
+          "senderType",
+          "message",
+          "birthdayDate",
+          "createdAt"
+        ]
+      },
+      "FamilyBirthdayWishesVo": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBirthdayWishMemberVo"
+            }
+          },
+          "wishes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBirthdayWishVo"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "members",
+          "wishes"
+        ]
+      },
+      "AdminBirthdayWishVo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientMemberId": {
+            "type": "string"
+          },
+          "recipientFamilyId": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string",
+            "nullable": true
+          },
+          "recipientMembershipId": {
+            "type": "string",
+            "nullable": true
+          },
+          "birthdayDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "senderType": {
+            "type": "string",
+            "enum": [
+              "MEMBER",
+              "PUBLIC"
+            ]
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "senderMemberId": {
+            "type": "string",
+            "nullable": true
+          },
+          "senderFamilyId": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string"
+          },
+          "ipAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "moderationStatus": {
+            "type": "string",
+            "enum": [
+              "VISIBLE",
+              "HIDDEN"
+            ]
+          },
+          "moderatedById": {
+            "type": "string",
+            "nullable": true
+          },
+          "moderatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "moderationNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "recipientMemberId",
+          "recipientFamilyId",
+          "recipientName",
+          "recipientMembershipId",
+          "birthdayDate",
+          "senderType",
+          "senderName",
+          "senderUserId",
+          "senderMemberId",
+          "senderFamilyId",
+          "message",
+          "ipAddress",
+          "moderationStatus",
+          "moderatedById",
+          "moderatedAt",
+          "moderationNote",
+          "createdAt"
+        ]
+      },
+      "ModerateBirthdayWishDto": {
+        "type": "object",
+        "properties": {
+          "moderationStatus": {
+            "type": "string",
+            "enum": [
+              "VISIBLE",
+              "HIDDEN"
+            ]
+          },
+          "moderationNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it was hidden (kept for the audit log)"
+          }
+        },
+        "required": [
+          "moderationStatus"
+        ]
+      },
+      "GreetingSettingsDto": {
+        "type": "object",
+        "properties": {
+          "emailSubject": {
+            "type": "string"
+          },
+          "emailBody": {
+            "type": "string"
+          },
+          "smsText": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sample name for the preview / test"
+          },
+          "emailEnabled": {
+            "type": "boolean"
+          },
+          "smsEnabled": {
+            "type": "boolean"
+          },
+          "sendHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 23,
+            "description": "India-time hour from which the day's greetings are sent"
+          }
+        },
+        "required": [
+          "emailSubject",
+          "emailBody",
+          "smsText",
+          "emailEnabled",
+          "smsEnabled",
+          "sendHour"
+        ]
+      },
+      "PreviewDto": {
+        "type": "object",
+        "properties": {
+          "emailSubject": {
+            "type": "string"
+          },
+          "emailBody": {
+            "type": "string"
+          },
+          "smsText": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sample name for the preview / test"
+          }
+        },
+        "required": [
+          "emailSubject",
+          "emailBody",
+          "smsText"
         ]
       },
       "SagunCardSelectionDto": {

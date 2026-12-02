@@ -2,9 +2,19 @@ import assert from "node:assert/strict";
 import { describe, mock, test } from "node:test";
 import type { MailService } from "../common/mail/mail.service.js";
 import type { MessagingService } from "../common/messaging/messaging.service.js";
+import { hashOtp } from "../common/utils/crypto.js";
 import type { AppConfigService } from "../config/app-config.service.js";
 import { as, rejectsWith } from "../testing/fakes.js";
-import { MobileOtpService, OTP_CHECK_UNAVAILABLE, OTP_INVALID } from "./mobile-otp.service.js";
+import {
+  EMAIL_CODE_UNAVAILABLE,
+  EMAIL_HOURLY,
+  EMAIL_VERIFICATION_EXPIRED,
+  EmailCodeService,
+  MobileOtpService,
+  OTP_CHECK_UNAVAILABLE,
+  OTP_INVALID,
+  OTP_WAIT,
+} from "./mobile-otp.service.js";
 import type { OtpChallengesRepository } from "./otp-challenges.repository.js";
 
 type Challenge = { id: string; codeHash: string; providerRequestId: string | null; attempts: number; verifiedAt: Date | null; expiresAt: Date };
@@ -155,5 +165,50 @@ describe("MobileOtpService.sendToMobileOnly / checkPending (administrator sign-i
     const { service, messaging } = build();
     assert.equal(await service.checkPending("8989529107", "ADMIN_LOGIN", "123456"), null);
     assert.equal(messaging.verifyWidgetOtp.mock.callCount(), 0);
+  });
+});
+
+describe("EmailCodeService (Login or Sign up by email)", () => {
+  const emailBuild = ({ last = null as { createdAt: Date } | null, recent = 0, mailWorks = true, pending = null as Challenge | null } = {}) => {
+    const challenges = {
+      latestForEmail: mock.fn(async () => (pending ?? last) as unknown),
+      countSinceForEmail: mock.fn(async () => recent),
+      create: mock.fn(async (_data: { email?: string | null; codeHash: string; channel: string }) => ({})),
+      addAttempt: mock.fn(async () => undefined),
+      markVerified: mock.fn(async () => undefined),
+      consumeForEmail: mock.fn(async (tokenHash: string) => tokenHash.length === 64),
+    };
+    const mail = {
+      isConfigured: () => true,
+      send: mock.fn(async (_message: { to: string; text: string }) => {
+        if (!mailWorks) throw new Error("SMTP down");
+        return {};
+      }),
+    };
+    const service = new EmailCodeService(as<OtpChallengesRepository>(challenges), as<MailService>(mail), as<AppConfigService>({ appEnv: "production" }));
+    return { service, mail, challenges };
+  };
+  test("any email gets a code by mail, stored against the email (no account needed)", async () => {
+    const { service, mail, challenges } = emailBuild();
+    assert.deepEqual(await service.send("new@example.com", "LOGIN"), { channel: "EMAIL", expiresInSeconds: 600 });
+    assert.equal(mail.send.mock.calls[0].arguments[0].to, "new@example.com");
+    const code = mail.send.mock.calls[0].arguments[0].text.match(/\d{6}/)?.[0] ?? "";
+    assert.equal(challenges.create.mock.calls[0].arguments[0].email, "new@example.com");
+    assert.equal(challenges.create.mock.calls[0].arguments[0].codeHash, hashOtp(code));
+  });
+  test("the same limits as mobile codes: 30 seconds between codes, 5 an hour; a mail failure is a clear 503", async () => {
+    await rejectsWith(emailBuild({ last: { createdAt: new Date() } }).service.send("a@example.com", "LOGIN"), 429, OTP_WAIT);
+    await rejectsWith(emailBuild({ recent: 5 }).service.send("a@example.com", "LOGIN"), 429, EMAIL_HOURLY);
+    await rejectsWith(emailBuild({ mailWorks: false }).service.send("a@example.com", "LOGIN"), 503, EMAIL_CODE_UNAVAILABLE);
+  });
+  test("a right code gives a single-use token; a wrong one counts an attempt", async () => {
+    const pending = { id: "c1", codeHash: hashOtp("424242"), providerRequestId: null, attempts: 0, verifiedAt: null, expiresAt: new Date(Date.now() + 60_000) };
+    const { service, challenges } = emailBuild({ pending });
+    await rejectsWith(service.verify("a@example.com", "LOGIN", "111111"), 400, OTP_INVALID);
+    assert.equal(challenges.addAttempt.mock.callCount(), 1);
+    const token = await service.verify("a@example.com", "LOGIN", "424242");
+    assert.equal(challenges.markVerified.mock.callCount(), 1);
+    await service.consume("a@example.com", "LOGIN", token);
+    await rejectsWith(service.consume("a@example.com", "LOGIN", undefined), 400, EMAIL_VERIFICATION_EXPIRED);
   });
 });
