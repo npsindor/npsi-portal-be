@@ -7831,7 +7831,7 @@
             "description": ""
           }
         },
-        "summary": "Public: approved, unexpired rental listings; contacts only as each owner chose",
+        "summary": "Public: approved, unexpired rental listings; contacts and address only to logged-in accounts, as each owner chose",
         "tags": [
           "Room Hunting"
         ]
@@ -7932,7 +7932,7 @@
             "description": ""
           }
         },
-        "summary": "Public: approved, unexpired room requirements; names shortened, contacts only with consent",
+        "summary": "Public: approved, unexpired room requirements; names shortened, contacts only with consent and only to logged-in accounts",
         "tags": [
           "Room Hunting"
         ]
@@ -9224,6 +9224,365 @@
         "summary": "Public: today's birthdays (India time) of members of the families shown on the home page",
         "tags": [
           "Home page"
+        ]
+      }
+    },
+    "/api/v1/birthday-wishes": {
+      "post": {
+        "description": "Public. Logged in: sent under the account's name. Public visitor: senderName and reCAPTCHA required; the IP address is kept for spam checks (super admin only). The same clientRequestId (or the same message again) returns the saved wish with 200.",
+        "operationId": "BirthdayWishesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBirthdayWishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Already sent (same request or same message)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentBirthdayWishVo"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentBirthdayWishVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not on today's birthday list, missing name or message, reCAPTCHA failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "clientRequestId already used for another member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wishes from this sender",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send a birthday wish to a member on today's home page birthday list",
+        "tags": [
+          "birthday-wishes"
+        ]
+      },
+      "get": {
+        "description": "Super admin only.",
+        "operationId": "BirthdayWishesController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "description": "Rows to skip, for paging",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "-createdAt",
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "-createdAt",
+                "senderName",
+                "-senderName",
+                "moderationStatus",
+                "-moderationStatus"
+              ]
+            }
+          },
+          {
+            "name": "recipientMemberId",
+            "required": false,
+            "in": "query",
+            "description": "Exact recipient member id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "senderType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MEMBER",
+                "PUBLIC"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "VISIBLE",
+                "HIDDEN"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminBirthdayWishVo"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "All birthday wishes with sender details and public visitors' IP addresses",
+        "tags": [
+          "birthday-wishes"
+        ]
+      }
+    },
+    "/api/v1/me/birthday-wishes": {
+      "get": {
+        "operationId": "BirthdayWishesController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyBirthdayWishesVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Birthday Wishes received by the members of the logged-in account's family (visible ones, newest first)",
+        "tags": [
+          "birthday-wishes"
+        ]
+      }
+    },
+    "/api/v1/birthday-wishes/{id}": {
+      "patch": {
+        "description": "Super admin only. Recorded in the audit log.",
+        "operationId": "BirthdayWishesController_moderate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Wish id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModerateBirthdayWishDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBirthdayWishVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Hide a birthday wish (spam, abuse) or show it again",
+        "tags": [
+          "birthday-wishes"
+        ]
+      },
+      "delete": {
+        "description": "Super admin only. A copy is kept in the audit log.",
+        "operationId": "BirthdayWishesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Wish id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted (also when the id did not exist)"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a birthday wish",
+        "tags": [
+          "birthday-wishes"
         ]
       }
     },
@@ -20498,6 +20857,290 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "CreateBirthdayWishDto": {
+        "type": "object",
+        "properties": {
+          "recipientMemberId": {
+            "type": "string",
+            "description": "The birthday member's id, as listed by GET /home-members/birthdays"
+          },
+          "senderName": {
+            "type": "string",
+            "description": "Public visitors: the name shown with the wish (2–80 characters). Ignored when logged in."
+          },
+          "message": {
+            "type": "string",
+            "description": "The wish, 2–500 characters"
+          },
+          "clientRequestId": {
+            "type": "string",
+            "description": "A new UUID for each press of Submit: a repeated click or retry returns the same wish"
+          },
+          "recaptchaToken": {
+            "type": "string",
+            "description": "Required for public visitors"
+          }
+        },
+        "required": [
+          "recipientMemberId",
+          "message",
+          "clientRequestId"
+        ]
+      },
+      "SentBirthdayWishVo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderType": {
+            "type": "string",
+            "enum": [
+              "MEMBER",
+              "PUBLIC"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "recipientName",
+          "senderName",
+          "senderType",
+          "message",
+          "createdAt"
+        ]
+      },
+      "FamilyBirthdayWishMemberVo": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "membershipId": {
+            "type": "string",
+            "nullable": true
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "memberId",
+          "name",
+          "membershipId",
+          "total"
+        ]
+      },
+      "FamilyBirthdayWishVo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientMemberId": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientMembershipId": {
+            "type": "string",
+            "nullable": true
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderType": {
+            "type": "string",
+            "enum": [
+              "MEMBER",
+              "PUBLIC"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "birthdayDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "recipientMemberId",
+          "recipientName",
+          "recipientMembershipId",
+          "senderName",
+          "senderType",
+          "message",
+          "birthdayDate",
+          "createdAt"
+        ]
+      },
+      "FamilyBirthdayWishesVo": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBirthdayWishMemberVo"
+            }
+          },
+          "wishes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyBirthdayWishVo"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "members",
+          "wishes"
+        ]
+      },
+      "AdminBirthdayWishVo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "recipientMemberId": {
+            "type": "string"
+          },
+          "recipientFamilyId": {
+            "type": "string"
+          },
+          "recipientName": {
+            "type": "string",
+            "nullable": true
+          },
+          "recipientMembershipId": {
+            "type": "string",
+            "nullable": true
+          },
+          "birthdayDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "senderType": {
+            "type": "string",
+            "enum": [
+              "MEMBER",
+              "PUBLIC"
+            ]
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "senderMemberId": {
+            "type": "string",
+            "nullable": true
+          },
+          "senderFamilyId": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string"
+          },
+          "ipAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "moderationStatus": {
+            "type": "string",
+            "enum": [
+              "VISIBLE",
+              "HIDDEN"
+            ]
+          },
+          "moderatedById": {
+            "type": "string",
+            "nullable": true
+          },
+          "moderatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "moderationNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "recipientMemberId",
+          "recipientFamilyId",
+          "recipientName",
+          "recipientMembershipId",
+          "birthdayDate",
+          "senderType",
+          "senderName",
+          "senderUserId",
+          "senderMemberId",
+          "senderFamilyId",
+          "message",
+          "ipAddress",
+          "moderationStatus",
+          "moderatedById",
+          "moderatedAt",
+          "moderationNote",
+          "createdAt"
+        ]
+      },
+      "ModerateBirthdayWishDto": {
+        "type": "object",
+        "properties": {
+          "moderationStatus": {
+            "type": "string",
+            "enum": [
+              "VISIBLE",
+              "HIDDEN"
+            ]
+          },
+          "moderationNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it was hidden (kept for the audit log)"
+          }
+        },
+        "required": [
+          "moderationStatus"
         ]
       },
       "SagunCardSelectionDto": {
