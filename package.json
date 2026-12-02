@@ -69,6 +69,7 @@
   "overrides": {
     "mariadb": "^3.5.4",
     "mysql2": "$mysql2",
-    "deepmerge-ts": "^8.0.0"
+    "deepmerge-ts": "^8.0.0",
+    "effect": "^3.22.6"
   }
 }
