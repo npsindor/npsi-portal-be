@@ -76,7 +76,7 @@ export class LookupsRepository {
     return this.any([
       this.prisma.application.count({ where: { mobileDigits: target, ...NOT_REJECTED } }),
       this.prisma.family.count({ where: { contactDigits: target } }),
-      this.prisma.familyMember.count({ where: { mobileDigits: target } }),
+      this.prisma.familyMember.count({ where: { mobileDigits: target, linkPending: false } }),
       this.prisma.studentApplication.count({ where: { mobileDigits: target, ...NOT_REJECTED } }),
       this.prisma.student.count({ where: { mobileDigits: target } }),
     ]);
@@ -87,7 +87,7 @@ export class LookupsRepository {
     return this.any([
       this.prisma.application.count({ where: { mobileDigits: target, ...NOT_REJECTED, ...notId(excludeApplicationId) } }),
       this.prisma.family.count({ where: { contactDigits: target } }),
-      this.prisma.familyMember.count({ where: { mobileDigits: target } }),
+      this.prisma.familyMember.count({ where: { mobileDigits: target, linkPending: false } }),
     ]);
   }
 
@@ -95,7 +95,7 @@ export class LookupsRepository {
     return this.any([
       this.prisma.application.count({ where: { email: target, ...NOT_REJECTED, ...notId(excludeApplicationId) } }),
       this.prisma.family.count({ where: { email: target } }),
-      this.prisma.familyMember.count({ where: { email: target } }),
+      this.prisma.familyMember.count({ where: { email: target, linkPending: false } }),
       this.prisma.studentApplication.count({ where: { email: target, ...NOT_REJECTED, ...notId(excludeApplicationId) } }),
       this.prisma.student.count({ where: { email: target } }),
     ]);

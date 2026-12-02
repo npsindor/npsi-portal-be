@@ -120,7 +120,8 @@ export const fakeAccountDb = (records: FakeAccountRecords = {}) => {
   return {
     user: model(records.users),
     family: model(records.families),
-    familyMember: model(records.members),
+    // link_pending defaults to false in the database.
+    familyMember: model(records.members?.map((row) => ({ linkPending: false, ...row }))),
     application: model(records.applications),
     student: model(records.students),
     studentApplication: model(records.studentApplications),

@@ -1,9 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { verifiedPhone } from "../common/eligibility/login-account.js";
+import { LINKED_MEMBER, verifiedPhone } from "../common/eligibility/login-account.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { PrismaService } from "../database/prisma.service.js";
-
-const ACTIVE_MEMBER = ["ACTIVE", "Active", "APPROVED"];
 
 // Which family a user belongs to, and who its members are: the questions several
 // modules ask before letting a member act on a record.
@@ -27,7 +25,7 @@ export class MembershipRepository {
     if (user.role === "admin" || (!user.email && !phone)) return null;
     const contact = [...(user.email ? [{ email: user.email }] : []), ...(phone ? [{ mobileDigits: phone }] : [])];
     const member = await this.prisma.familyMember.findFirst({
-      where: { OR: contact, status: { in: ACTIVE_MEMBER }, family: { status: "ACTIVE" } },
+      where: { OR: contact, ...LINKED_MEMBER, family: { status: "ACTIVE" } },
       select: { familyId: true },
       orderBy: { id: "asc" },
     });

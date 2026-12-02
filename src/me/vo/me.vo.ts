@@ -25,3 +25,14 @@ export class MyOpenTransferRequestVo {
   @ApiProperty({ example: "NPSI-FAM-000002", nullable: true }) targetFamilyId!: string | null;
   @ApiProperty({ example: "2026-11-18T10:00:00.000Z" }) createdAt!: string;
 }
+
+// A family added this account's mobile / email to one of its members: the account joins that family only if it accepts.
+export class FamilyInvitationVo {
+  @ApiProperty({ type: "string", description: "The family member record (id)" }) memberId!: string;
+  @ApiProperty({ type: "string", example: "Sunita Patidar" }) memberName!: string;
+  @ApiProperty({ type: "string", example: "Wife" }) relationship!: string;
+  @ApiProperty({ type: "string", example: "NPSI-FAM-000012" }) familyId!: string;
+  @ApiProperty({ type: "string", nullable: true }) familyName!: string | null;
+  @ApiProperty({ type: "string", nullable: true }) headName!: string | null;
+  @ApiProperty({ type: "string", nullable: true }) village!: string | null;
+}

@@ -153,6 +153,7 @@ export const familyMemberRow = (overrides: Partial<Models.FamilyMember> = {}): M
   address: null,
   photoUrl: null,
   status: null,
+  linkPending: false,
   linkedStudentId: null,
   createdAt: AT,
   updatedAt: AT,

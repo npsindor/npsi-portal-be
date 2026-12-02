@@ -10141,6 +10141,171 @@
         ]
       }
     },
+    "/api/v1/me/family-invitations": {
+      "get": {
+        "operationId": "MeController_familyInvitations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyInvitationVo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Families that added this account's verified mobile / email to a member and wait for it to accept",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/family-invitations/{memberId}/acceptance": {
+      "post": {
+        "operationId": "MeController_acceptFamilyInvitation",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFamilyVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account already belongs to another family (use a transfer request)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Accept: the account joins that family through the member record (returns the account's family)",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/family-invitations/{memberId}": {
+      "delete": {
+        "operationId": "MeController_declineFamilyInvitation",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decline (\"this isn't me\"): this account's mobile / email is taken off the member; the member stays",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/api/v1/uploads": {
       "post": {
         "description": "Without a login the multipart body must also carry `recaptchaToken`. Photo metadata (EXIF) is removed.",
@@ -15064,6 +15229,10 @@
             "type": "string",
             "nullable": true
           },
+          "linkPending": {
+            "type": "boolean",
+            "description": "The mobile / email belongs to someone outside the family: it links their login only after they accept in their own portal"
+          },
           "linkedStudentId": {
             "type": "string",
             "nullable": true
@@ -15095,6 +15264,7 @@
           "address",
           "photoUrl",
           "status",
+          "linkPending",
           "linkedStudentId",
           "createdAt",
           "updatedAt"
@@ -20645,6 +20815,48 @@
           "registrantEmail",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "FamilyInvitationVo": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "description": "The family member record (id)"
+          },
+          "memberName": {
+            "type": "string",
+            "example": "Sunita Patidar"
+          },
+          "relationship": {
+            "type": "string",
+            "example": "Wife"
+          },
+          "familyId": {
+            "type": "string",
+            "example": "NPSI-FAM-000012"
+          },
+          "familyName": {
+            "type": "string",
+            "nullable": true
+          },
+          "headName": {
+            "type": "string",
+            "nullable": true
+          },
+          "village": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "memberId",
+          "memberName",
+          "relationship",
+          "familyId",
+          "familyName",
+          "headName",
+          "village"
         ]
       },
       "UploadFileDto": {

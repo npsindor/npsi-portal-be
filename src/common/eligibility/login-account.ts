@@ -58,6 +58,10 @@ const applicationStatus = (status: string | null | undefined): AccountStatus | n
   return "PENDING";
 };
 
+// The member records that speak for a login: ACTIVE, and not waiting for that person to accept the family's invitation
+// (a contact a family login typed in for someone else links nobody until they accept: security finding 1, December 2026).
+export const LINKED_MEMBER = { status: { in: ["ACTIVE", "Active", "APPROVED"] }, linkPending: false };
+
 // The account's mobile (last 10 digits), only when it was confirmed by OTP (registration by mobile, or a verified
 // mobile change).
 export const verifiedPhone = (user: UserRow): string | null => {
@@ -79,7 +83,7 @@ export async function loginAccount(db: Db, user: UserRow): Promise<LoginAccount>
     // are never tied to a family through a member record.
     (email || phone) && user.role !== "admin"
       ? db.familyMember.findMany({
-          where: { OR: [...byEmail({ email }), ...(phone ? [{ mobileDigits: phone }] : [])], status: { in: ["ACTIVE", "Active", "APPROVED"] } },
+          where: { OR: [...byEmail({ email }), ...(phone ? [{ mobileDigits: phone }] : [])], ...LINKED_MEMBER },
           select: { familyId: true, status: true, family: { select: { status: true } } },
         })
       : [],

@@ -1,4 +1,6 @@
 import { Injectable } from "@nestjs/common";
+import { LINKED_MEMBER, type LoginAccount, loginAccount } from "../common/eligibility/login-account.js";
+import type { UserRow } from "../common/session/session.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { EventRegistration, Family, FamilyMember, Feedback, Student } from "../generated/prisma/client.js";
 
@@ -25,11 +27,55 @@ export class MeRepository {
     const contact = [...(email ? [{ email }] : []), ...(mobileDigits ? [{ mobileDigits }] : [])];
     if (!contact.length) return null;
     const member = await this.prisma.familyMember.findFirst({
-      where: { OR: contact, status: { in: ["ACTIVE", "Active", "APPROVED"] } },
+      where: { OR: contact, ...LINKED_MEMBER },
       select: { familyId: true },
       orderBy: { id: "asc" },
     });
     return member?.familyId ?? null;
+  }
+
+  // Members whose mobile / email is this account's and still waits for it to accept (a family added it).
+  invitationsFor(email: string | null, mobileDigits: string | null, memberId?: string) {
+    const contact = [...(email ? [{ email }] : []), ...(mobileDigits ? [{ mobileDigits }] : [])];
+    if (!contact.length) return Promise.resolve([]);
+    return this.prisma.familyMember.findMany({
+      where: {
+        OR: contact,
+        linkPending: true,
+        status: { in: ["ACTIVE", "Active", "APPROVED"] },
+        family: { status: "ACTIVE" },
+        ...(memberId ? { id: memberId } : {}),
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 20,
+      select: {
+        id: true,
+        name: true,
+        relationship: true,
+        email: true,
+        mobileDigits: true,
+        familyId: true,
+        family: { select: { familyName: true, headName: true, village: true, nativePlace: true } },
+      },
+    });
+  }
+
+  // What the account already is (its family, if an ACTIVE one), from the registration records.
+  loginAccountOf(user: UserRow): Promise<LoginAccount> {
+    return loginAccount(this.prisma, user);
+  }
+
+  acceptInvitation(memberId: string): Promise<unknown> {
+    return this.prisma.familyMember.update({ where: { id: memberId }, data: { linkPending: false } });
+  }
+
+  // "This isn't me": the contacts that are this account's are taken off the member; the member stays in the family.
+  // linkPending stays only while another contact (someone else's) is still waiting.
+  declineInvitation(memberId: string, clearEmail: boolean, clearMobile: boolean, stillPending: boolean): Promise<unknown> {
+    return this.prisma.familyMember.update({
+      where: { id: memberId },
+      data: { ...(clearEmail ? { email: null } : {}), ...(clearMobile ? { mobile: null, mobileDigits: null } : {}), linkPending: stillPending },
+    });
   }
 
   familyByFamilyId(familyId: string): Promise<Family | null> {

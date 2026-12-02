@@ -194,6 +194,9 @@ model FamilyMember {
   address            String?             @db.Text
   photoUrl           String?             @map("photo_url") @db.Text
   status             String?             @default("PENDING") @db.VarChar(64)
+  /// The member's mobile / email was added by a family login for someone outside the family (or not registered yet):
+  /// it links no login to the family until that person accepts in their own portal (GET /me/family-invitations).
+  linkPending        Boolean             @default(false) @map("link_pending")
   linkedStudentId    String?             @map("linked_student_id") @db.VarChar(255)
   createdAt          DateTime            @default(now()) @map("created_at") @db.DateTime(0)
   updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)

@@ -20,6 +20,11 @@ export class FamilyMemberVo {
   @ApiProperty({ type: "string", nullable: true }) address!: string | null;
   @ApiProperty({ type: "string", nullable: true }) photoUrl!: string | null;
   @ApiProperty({ type: "string", nullable: true }) status!: string | null;
+  @ApiProperty({
+    type: "boolean",
+    description: "The mobile / email belongs to someone outside the family: it links their login only after they accept in their own portal",
+  })
+  linkPending!: boolean;
   @ApiProperty({ type: "string", nullable: true }) linkedStudentId!: string | null;
   @ApiProperty({ type: "string", format: "date-time" }) createdAt!: Date;
   @ApiProperty({ type: "string", format: "date-time" }) updatedAt!: Date;
@@ -43,6 +48,7 @@ export const toFamilyMemberVo = (row: FamilyMember): FamilyMemberVo => ({
   address: row.address,
   photoUrl: row.photoUrl,
   status: row.status,
+  linkPending: row.linkPending ?? false,
   linkedStudentId: row.linkedStudentId,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
