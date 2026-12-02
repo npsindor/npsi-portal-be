@@ -1,5 +1,6 @@
 import type { Db } from "../../database/prisma.service.js";
 import type { UserRow } from "../session/session.service.js";
+import { isHeadRelationship } from "../utils/member-ids.js";
 import { LINKED_MEMBER, LOGIN_USER_STATUSES, verifiedPhone } from "./login-account.js";
 
 // Who a logged-in user is in the community, from the registration records (never from what the client sends):
@@ -41,18 +42,21 @@ export async function communityAccount(db: Db, user: UserRow | null): Promise<Co
       : null;
   const family = owned || byContact;
   // Administrators are never linked to a family through a member record.
-  const member =
+  // A number / email can sit on several cards (a child using the head's phone): the head's own card wins.
+  const cards =
     (emails.length || phone) && user.role !== "admin"
-      ? await db.familyMember.findFirst({
+      ? await db.familyMember.findMany({
           where: {
             ...LINKED_MEMBER,
             family: { status: "ACTIVE" },
             OR: [...(emails.length ? [{ email: { in: emails } }] : []), ...(phone ? [{ mobileDigits: phone }] : [])],
           },
-          select: { id: true, familyId: true, mobile: true },
+          select: { id: true, familyId: true, mobile: true, relationship: true },
           orderBy: { id: "asc" },
+          take: 20,
         })
-      : null;
+      : [];
+  const member = cards.find((card) => isHeadRelationship(card.relationship)) ?? cards[0] ?? null;
   const mobiles = (extra: (string | null | undefined)[]) => [...new Set([user.phone, ...extra].map(digits).filter((value) => value.length === 10))];
   if (family || member)
     return {

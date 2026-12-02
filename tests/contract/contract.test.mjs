@@ -2180,6 +2180,18 @@ describe("security findings (final5 report)", () => {
       mobile: "9100000002",
     });
     assert.deepEqual([child.body.status, child.body.linkPending], ["ACTIVE", false], "the head's own mobile on a child links at once");
+    // The head's mobile on two cards (head and child): the head's login points at the head's own card. (The seeded head
+    // card moved to another family in the transfer test, so this family gets its head card here: allowed while it has none.)
+    const headCard = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
+      familyId: FAMILY1,
+      name: "Head Card",
+      relationship: "Head",
+      mobile: "9100000002",
+    });
+    assert.equal(headCard.status, 201, JSON.stringify(headCard.body));
+    const mine = await api("myFamily", [], { token: TOKENS.member });
+    assert.deepEqual([mine.body.myMemberId, mine.body.canManageMembers], [headCard.body.id, true]);
+    await query("DELETE FROM family_members WHERE id = ?", [headCard.body.id]);
     for (const id of [again.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
   });
   test("4: the head shows or hides the family on the home page (on by default); nobody else can", async () => {

@@ -73,7 +73,7 @@ function fixture(configured = false) {
     });
   const db: Row = {
     family: { findFirst: async () => (approved ? { contactNumber: "9000000000" } : null) },
-    familyMember: { findFirst: async () => null },
+    familyMember: { findFirst: async () => null, findMany: async () => [] },
     student: { findFirst: async () => null },
     safarEntry: {
       count: async ({ where }: Row) => entries.filter((row) => checkEntry(row, where)).length,
