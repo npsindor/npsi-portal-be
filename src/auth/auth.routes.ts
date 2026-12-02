@@ -17,4 +17,7 @@ export const AUTH_ROUTES = {
   mobileRegister: "mobile-registrations",
   emailChange: "email-changes",
   emailChangeConfirm: "email-changes/confirmations",
+  loginCode: "login-codes",
+  loginCodeVerify: "login-codes/verifications",
+  signUp: "signups",
 } as const;

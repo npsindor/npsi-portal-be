@@ -21,6 +21,7 @@ export class AuthModule implements NestModule {
       .forRoutes(
         route(R.register, RequestMethod.POST),
         route(R.mobileRegister, RequestMethod.POST),
+        route(R.signUp, RequestMethod.POST),
         route(R.login, RequestMethod.POST),
         route(R.resetRequest, RequestMethod.POST),
         route(R.resetPassword, RequestMethod.POST),
@@ -34,6 +35,8 @@ export class AuthModule implements NestModule {
         route(R.resendOtp, RequestMethod.POST),
         route(R.mobileOtp, RequestMethod.POST),
         route(R.mobileOtpVerify, RequestMethod.POST),
+        route(R.loginCode, RequestMethod.POST),
+        route(R.loginCodeVerify, RequestMethod.POST),
         route(R.emailChangeConfirm, RequestMethod.POST),
       );
   }

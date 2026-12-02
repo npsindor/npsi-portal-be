@@ -2406,6 +2406,173 @@
         ]
       }
     },
+    "/api/v1/auth/login-codes": {
+      "post": {
+        "description": "Same answer whether or not the number / email has an account. Administrators log in with their password.",
+        "operationId": "AuthController_requestLoginCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCodeVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid mobile / email or reCAPTCHA",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An administrator account (use the password login)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (auth and OTP routes)"
+          }
+        },
+        "summary": "Login or Sign up, step 1: send a code to a mobile number (any) or an email (existing accounts)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login-codes/verifications": {
+      "post": {
+        "description": "An existing account is logged in (session cookie); a new mobile number gets status NEW_ACCOUNT and a token for POST /auth/signups.",
+        "operationId": "AuthController_verifyLoginCode",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCodeCheckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginCodeResultVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong or expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Disabled / suspended account, or an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (auth and OTP routes)"
+          }
+        },
+        "summary": "Login or Sign up, step 2: check the code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/signups": {
+      "post": {
+        "operationId": "AuthController_signUp",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Name missing or the mobile verification expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The mobile already has an account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded (auth and OTP routes)"
+          }
+        },
+        "summary": "Login or Sign up, step 3 for a new mobile number: create the account with the name, and log it in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/mobile-registrations": {
       "post": {
         "operationId": "AuthController_registerWithMobile",
@@ -16001,6 +16168,116 @@
         "required": [
           "verificationToken"
         ]
+      },
+      "LoginCodeDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "example": "9876543210",
+            "description": "The mobile number; leave out when using email"
+          },
+          "email": {
+            "type": "string",
+            "example": "member@example.com",
+            "description": "Instead of the mobile: an existing account's email"
+          },
+          "recaptchaToken": {
+            "type": "string",
+            "description": "Google reCAPTCHA v3 token"
+          }
+        }
+      },
+      "LoginCodeVo": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "example": true
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "WHATSAPP",
+              "SMS",
+              "EMAIL",
+              "DEV"
+            ],
+            "description": "Where the code was sent"
+          },
+          "expiresInSeconds": {
+            "type": "number",
+            "example": 600
+          },
+          "message": {
+            "type": "string",
+            "description": "Email: the same note whether or not an account uses it"
+          }
+        },
+        "required": [
+          "ok",
+          "channel",
+          "expiresInSeconds"
+        ]
+      },
+      "LoginCodeCheckDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "example": "9876543210"
+          },
+          "email": {
+            "type": "string",
+            "example": "member@example.com"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456"
+          }
+        }
+      },
+      "LoginCodeResultVo": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "LOGGED_IN",
+              "NEW_ACCOUNT"
+            ]
+          },
+          "user": {
+            "$ref": "#/components/schemas/PublicUserVo"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountVo"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "NEW_ACCOUNT: send it to POST /auth/signups with the name (valid 15 minutes)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "SignUpDto": {
+        "type": "object",
+        "properties": {
+          "mobile": {
+            "type": "string",
+            "example": "9876543210"
+          },
+          "verificationToken": {
+            "type": "string",
+            "description": "verificationToken from POST /auth/login-codes/verifications (status NEW_ACCOUNT)"
+          },
+          "fullName": {
+            "type": "string",
+            "example": "Ram Patidar"
+          }
+        }
       },
       "MobileRegisterDto": {
         "type": "object",

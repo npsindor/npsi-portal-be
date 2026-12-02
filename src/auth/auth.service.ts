@@ -17,11 +17,14 @@ import type {
   EmailChangeDto,
   EmailDto,
   InviteDto,
+  LoginCodeCheckDto,
+  LoginCodeDto,
   LoginDto,
   MobileOtpDto,
   MobileRegisterDto,
   RegisterDto,
   ResetPasswordDto,
+  SignUpDto,
   UpdateMeDto,
   VerifyMobileOtpDto,
   VerifyOtpDto,
@@ -33,6 +36,8 @@ import {
   type CurrentSessionVo,
   type InvitationVo,
   type IssuedSession,
+  type LoginCodeResult,
+  type LoginCodeVo,
   type MeVo,
   type MobileOtpVo,
   type MobileVerificationVo,
@@ -48,6 +53,11 @@ export const ADMIN_CODE_SMS = "Enter the sign-in code sent by SMS to the mobile 
 export const ADMIN_EMAIL_REQUIRED = "Administrator accounts need an email address for the sign-in code. Ask another administrator to add one.";
 export const ADMIN_CODE_NOT_SENT = "The sign-in code could not be sent. Please try again later.";
 export const OTP_INVALID_CODE = "Invalid or expired verification code.";
+export const ADMIN_USE_PASSWORD = 'Administrators log in with their password and the sign-in code. Choose "Login with password".';
+export const NAME_REQUIRED = "Enter your full name.";
+// "Login or Sign up" by email reaches existing accounts only (a new account starts with a mobile number); the answer is
+// the same either way, so this can't be used to find out which emails are registered.
+export const EMAIL_LOGIN_SENT = "If an account uses this email, a sign-in code is on its way. New here? Continue with your mobile number.";
 export const COMMON_PASSWORD = "This password is too common and easy to guess. Choose a different one.";
 const PASSWORD_RULE = "Password must be at least 8 characters.";
 
@@ -138,6 +148,83 @@ export class AuthService {
     private readonly mobileOtp: MobileOtpService,
   ) {}
 
+  // ---- "Login or Sign up" (one screen, as on Flipkart): a code to the mobile or email, then in -------------------------
+  // An existing account logs straight in with the code; a new mobile number creates an account (name only; email and
+  // password can be added later). Existing passwords keep working through the password login; administrators keep
+  // password + sign-in code.
+
+  async requestLoginCode(body: LoginCodeDto): Promise<LoginCodeVo> {
+    if (!(await this.recaptcha.verify(body?.recaptchaToken))) throw new ApiError(400, RECAPTCHA_FAILED);
+    const email = String(body?.email || "")
+      .trim()
+      .toLowerCase();
+    if (email) {
+      if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
+      const user = await this.users.findByEmail(email);
+      if (user?.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
+      // Not awaited: the reply takes as long for an unknown email as for a real account.
+      if (user) this.issueOtp(user, "Your sign-in code").catch(logMailError("sign-in code"));
+      return { ok: true, channel: "EMAIL", expiresInSeconds: 600, message: EMAIL_LOGIN_SENT };
+    }
+    const mobile = validMobile(body?.mobile);
+    const user = await this.users.findByMobile(mobile);
+    if (user?.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
+    return { ok: true, ...(await this.mobileOtp.send(mobile, "LOGIN")) };
+  }
+
+  async verifyLoginCode(body: LoginCodeCheckDto): Promise<LoginCodeResult> {
+    const code = String(body?.code || "").trim();
+    const email = String(body?.email || "")
+      .trim()
+      .toLowerCase();
+    if (email) {
+      if (!/^\d{6}$/.test(code)) throw new ApiError(400, "A valid 6-digit verification code is required.");
+      const existing = await this.users.findByEmail(email);
+      const valid = existing?.otpHash && existing.otpExpiresAt && existing.otpExpiresAt > new Date() && safeEqual(hashOtp(code), existing.otpHash);
+      if (!existing || !valid || existing.role === "admin") throw new ApiError(400, OTP_INVALID_CODE);
+      return this.startCodeSession(existing, true);
+    }
+    const mobile = validMobile(body?.mobile);
+    const verificationToken = await this.mobileOtp.verify(mobile, "LOGIN", code);
+    const existing = await this.users.findByMobile(mobile);
+    if (!existing) return { status: "NEW_ACCOUNT", verificationToken };
+    if (existing.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
+    await this.mobileOtp.consume(mobile, "LOGIN", verificationToken);
+    return this.startCodeSession(existing, false);
+  }
+
+  // The code proved the mobile / email: same account rules as the password login (disabled or suspended accounts stay
+  // out), but no portal to choose: the account's own registration records decide where it goes.
+  private async startCodeSession(user: UserRow, viaEmail: boolean): Promise<LoginCodeResult> {
+    const account = await this.users.loginAccount(user);
+    assertLoginPortal(user, account, account.type === "STUDENT" ? "STUDENT" : "FAMILY");
+    const token = createToken();
+    if (viaEmail) await this.users.verifyAndStartSession(user.id, sha256(token));
+    else await this.users.startSession(user.id, sha256(token));
+    const fresh = (await this.users.findById(user.id)) as UserRow;
+    return { status: "LOGGED_IN", user: PublicUserVo.from(fresh), account: AccountVo.from(account), accessToken: token };
+  }
+
+  // A new number after its code: the account is created with the name only, and logged in.
+  async signUp(body: SignUpDto): Promise<IssuedSession> {
+    const mobile = validMobile(body?.mobile);
+    const fullName = String(body?.fullName || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 255);
+    if (!fullName) throw new ApiError(400, NAME_REQUIRED);
+    if (/[<>]/.test(fullName)) throw new ApiError(400, 'The "fullName" field cannot contain < or > characters.');
+    if (await this.users.findByMobile(mobile)) throw new ApiError(409, MOBILE_TAKEN);
+    await this.mobileOtp.consume(mobile, "LOGIN", body?.verificationToken);
+    const id = randomId();
+    await this.users.insertCodeSignup(id, fullName, mobile);
+    const token = createToken();
+    await this.users.startSession(id, sha256(token));
+    const user = (await this.users.findById(id)) as UserRow;
+    const account = await this.users.loginAccount(user);
+    return { user: PublicUserVo.from(user), accessToken: token, account: AccountVo.from(account) };
+  }
+
   // Step 1 of mobile registration / password reset: send a code to the mobile (WhatsApp → SMS → email fallback).
   async requestMobileOtp(body: MobileOtpDto): Promise<MobileOtpVo> {
     const mobile = validMobile(body?.mobile);
@@ -176,7 +263,10 @@ export class AuthService {
     if (!phoneVerified && !email) throw new ApiError(400, "Enter the email the verification code was sent to.");
     const id = randomId();
     try {
-      await this.users.insertMobileRegistered(id, email, body.fullName?.trim().slice(0, 255) || null, mobile, hashPassword(body.password), phoneVerified);
+      // An email typed next to a mobile whose code reached the phone was never proven: it isn't stored (finding 10). It
+      // can be added in Settings, confirmed by a code sent to it. When the code went to the email, the email is proven.
+      const provenEmail = phoneVerified ? null : email;
+      await this.users.insertMobileRegistered(id, provenEmail, body.fullName?.trim().slice(0, 255) || null, mobile, hashPassword(body.password), phoneVerified);
     } catch (error) {
       if ((error as { code?: string }).code === "P2002") throw new ApiError(409, "An account with this email already exists.");
       throw error;

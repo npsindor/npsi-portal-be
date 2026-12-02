@@ -94,3 +94,20 @@ export class MobileOtpVo {
 export class MobileVerificationVo {
   @ApiProperty({ description: "Single-use token for registration or password reset, valid 15 minutes" }) verificationToken: string;
 }
+
+export class LoginCodeVo {
+  @ApiProperty({ example: true }) ok: true;
+  @ApiProperty({ enum: ["WHATSAPP", "SMS", "EMAIL", "DEV"], description: "Where the code was sent" }) channel: string;
+  @ApiProperty({ example: 600 }) expiresInSeconds: number;
+  @ApiProperty({ required: false, description: "Email: the same note whether or not an account uses it" }) message?: string;
+}
+
+// The code was right: an existing account is logged in (session cookie set), or a new mobile number may create one.
+export class LoginCodeResultVo {
+  @ApiProperty({ enum: ["LOGGED_IN", "NEW_ACCOUNT"] }) status: "LOGGED_IN" | "NEW_ACCOUNT";
+  @ApiProperty({ type: PublicUserVo, required: false }) user?: PublicUserVo;
+  @ApiProperty({ type: AccountVo, required: false }) account?: AccountVo;
+  @ApiProperty({ required: false, description: "NEW_ACCOUNT: send it to POST /auth/signups with the name (valid 15 minutes)" })
+  verificationToken?: string;
+}
+export type LoginCodeResult = LoginCodeResultVo & { accessToken?: string };

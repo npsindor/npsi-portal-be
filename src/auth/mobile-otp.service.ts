@@ -9,7 +9,8 @@ import { OtpChallengesRepository } from "./otp-challenges.repository.js";
 
 // Purposes the public mobile-code endpoint accepts. ADMIN_LOGIN is internal: only the administrator password step sends it.
 export const OTP_PURPOSES = ["REGISTER", "RESET"] as const;
-export type OtpPurpose = (typeof OTP_PURPOSES)[number] | "ADMIN_LOGIN";
+// LOGIN: the one "Login or Sign up" screen (an existing account logs in, a new number creates one).
+export type OtpPurpose = (typeof OTP_PURPOSES)[number] | "ADMIN_LOGIN" | "LOGIN";
 export type OtpDelivery = "WHATSAPP" | "SMS" | "EMAIL" | "DEV";
 
 const CODE_TTL_MS = 10 * 60 * 1000;

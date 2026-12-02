@@ -29,11 +29,14 @@ import {
   EmailChangeDto,
   EmailDto,
   InviteDto,
+  LoginCodeCheckDto,
+  LoginCodeDto,
   LoginDto,
   MobileOtpDto,
   MobileRegisterDto,
   RegisterDto,
   ResetPasswordDto,
+  SignUpDto,
   UpdateMeDto,
   VerifyMobileOtpDto,
   VerifyOtpDto,
@@ -42,6 +45,8 @@ import {
   CurrentSessionVo,
   EmailChangeVo,
   InvitationVo,
+  LoginCodeResultVo,
+  LoginCodeVo,
   MeVo,
   MobileOtpVo,
   MobileVerificationVo,
@@ -104,6 +109,45 @@ export class AuthController {
   @ApiBadRequestResponse({ type: ErrorVo, description: "Wrong or expired code" })
   verifyMobileOtp(@Body() body: VerifyMobileOtpDto): Promise<MobileVerificationVo> {
     return this.auth.verifyMobileOtp(body);
+  }
+
+  @Post(R.loginCode)
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Login or Sign up, step 1: send a code to a mobile number (any) or an email (existing accounts)",
+    description: "Same answer whether or not the number / email has an account. Administrators log in with their password.",
+  })
+  @ApiOkResponse({ type: LoginCodeVo })
+  @ApiBadRequestResponse({ type: ErrorVo, description: "Invalid mobile / email or reCAPTCHA" })
+  @ApiForbiddenResponse({ type: ErrorVo, description: "An administrator account (use the password login)" })
+  requestLoginCode(@Body() body: LoginCodeDto): Promise<LoginCodeVo> {
+    return this.auth.requestLoginCode(body);
+  }
+
+  @Post(R.loginCodeVerify)
+  @HttpCode(200)
+  @ApiOperation({
+    summary: "Login or Sign up, step 2: check the code",
+    description: "An existing account is logged in (session cookie); a new mobile number gets status NEW_ACCOUNT and a token for POST /auth/signups.",
+  })
+  @ApiOkResponse({ type: LoginCodeResultVo })
+  @ApiBadRequestResponse({ type: ErrorVo, description: "Wrong or expired code" })
+  @ApiForbiddenResponse({ type: ErrorVo, description: "Disabled / suspended account, or an administrator" })
+  async verifyLoginCode(@Body() body: LoginCodeCheckDto, @Res({ passthrough: true }) response: Response): Promise<LoginCodeResultVo> {
+    const { accessToken, ...result } = await this.auth.verifyLoginCode(body);
+    if (accessToken) setSessionCookie(response, accessToken, this.secureCookies, result.user?.role);
+    return result;
+  }
+
+  @Post(R.signUp)
+  @ApiOperation({ summary: "Login or Sign up, step 3 for a new mobile number: create the account with the name, and log it in" })
+  @ApiCreatedResponse({ type: SessionVo })
+  @ApiBadRequestResponse({ type: ErrorVo, description: "Name missing or the mobile verification expired" })
+  @ApiConflictResponse({ type: ErrorVo, description: "The mobile already has an account" })
+  async signUp(@Body() body: SignUpDto, @Res({ passthrough: true }) response: Response): Promise<SessionVo> {
+    const { accessToken, ...session } = await this.auth.signUp(body);
+    setSessionCookie(response, accessToken, this.secureCookies, session.user?.role);
+    return session;
   }
 
   @Post(R.mobileRegister)

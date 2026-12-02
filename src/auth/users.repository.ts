@@ -38,6 +38,20 @@ export class UsersRepository {
     return this.prisma.user.findFirst({ where: { phone, phoneVerified: true }, select: { id: true } });
   }
 
+  // The account whose verified mobile is this number, however it was written (older rows keep "+91 …" or a leading 0).
+  findByMobile(digits: string): Promise<UserRow | null> {
+    const spellings = [digits, `+91${digits}`, `+91 ${digits}`, `+91-${digits}`, `91${digits}`, `0${digits}`];
+    return this.prisma.user.findFirst({ where: { phone: { in: spellings }, phoneVerified: true }, orderBy: { createdAt: "asc" } });
+  }
+
+  // "Login or Sign up" with a new number: the code reached it, so the mobile is verified; no email or password yet
+  // (both can be added later in Settings, the email confirmed by its own code).
+  async insertCodeSignup(id: string, fullName: string, phone: string): Promise<void> {
+    await this.prisma.user.create({
+      data: { id, email: null, fullName, phone, phoneVerified: true, passwordHash: null, role: "user", status: "active", isVerified: true },
+    });
+  }
+
   findByPhone(phone: string): Promise<UserRow | null> {
     return this.prisma.user.findFirst({ where: { phone, phoneVerified: true }, orderBy: { createdAt: "asc" } });
   }
