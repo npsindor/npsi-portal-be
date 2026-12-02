@@ -85,6 +85,32 @@ export class MessagingService {
     }
   }
 
+  // How a birthday greeting reaches a mobile: "SMS" (DLT-approved birthday flow; its text is fixed by the template),
+  // "WHATSAPP" (the notice template with the admin's text), or null when neither is set up.
+  birthdayChannel(): "SMS" | "WHATSAPP" | null {
+    const m = this.config.msg91;
+    if (m.authKey && m.smsBirthdayTemplateId) return "SMS";
+    if (this.whatsappReady && m.noticeTemplate) return "WHATSAPP";
+    return null;
+  }
+
+  // Sends the birthday greeting to a mobile: the DLT SMS flow with the name, else WhatsApp with the full text.
+  async sendBirthday(mobile10: string, name: string, text: string): Promise<"SMS" | "WHATSAPP" | null> {
+    if (!/^[6-9]\d{9}$/.test(mobile10)) return null;
+    const m = this.config.msg91;
+    const channel = this.birthdayChannel();
+    if (channel === "SMS") {
+      const sent = await this.post("/flow/", {
+        template_id: m.smsBirthdayTemplateId,
+        short_url: "0",
+        recipients: [{ mobiles: `91${mobile10}`, [m.smsBirthdayVar]: name.slice(0, 30) }],
+      });
+      return sent ? "SMS" : null;
+    }
+    if (channel === "WHATSAPP") return (await this.sendNotice(mobile10, text)) ? "WHATSAPP" : null;
+    return null;
+  }
+
   // Best-effort WhatsApp notice (status updates). False when not configured or not delivered.
   async sendNotice(mobile10: string | null | undefined, text: string): Promise<boolean> {
     const m = this.config.msg91;

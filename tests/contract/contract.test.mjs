@@ -1438,6 +1438,69 @@ describe("birthday wishes: anyone wishes today's birthdays; the family reads the
   });
 });
 
+describe("birthday greetings: the Sangathan's email and SMS, texts edited by the super admin", () => {
+  test("super admin only; texts saved and previewed; today's birthdays get one greeting per channel, to the head when the member has no contact", async () => {
+    assertError(await api("greetingSettings", [], { token: TOKENS.member }), 403, /.+/);
+    assertError(await api("greetingRun"), 401, "Authentication required.");
+    const settings = (await api("greetingSettings", [], { token: TOKENS.admin })).body;
+    assert.equal(settings.emailEnabled, true);
+    assert.match(settings.emailSubject, /\{name\}/);
+    assert.deepEqual(settings.placeholders, ["{name}", "{firstName}", "{sangathan}"]);
+    assert.equal(settings.emailConfigured, false, "no SMTP in the test server");
+    assert.equal(settings.smsChannel, null);
+    assert.equal(settings.automatic, false, "the job is off outside the live server");
+
+    assertError(await api("saveGreetingSettings", [], { token: TOKENS.admin }).send({ ...settings, sendHour: 30 }), 400, /sendHour/);
+    const texts = { emailSubject: "Happy Birthday {name}!", emailBody: "Dear {firstName},\n\nBest wishes from {sangathan}.", smsText: "Happy Birthday {name}" };
+    const saved = await api("saveGreetingSettings", [], { token: TOKENS.admin }).send({ ...texts, emailEnabled: true, smsEnabled: true, sendHour: 7 });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual([saved.body.emailSubject, saved.body.sendHour], ["Happy Birthday {name}!", 7]);
+    const preview = (await api("greetingPreview", [], { token: TOKENS.admin }).send({ ...texts, name: "Neha <b>Patidar</b>" })).body;
+    assert.equal(preview.subject, "Happy Birthday Neha <b>Patidar</b>!");
+    assert.ok(preview.html.includes("Dear Neha"));
+    assert.ok(preview.html.includes("icon-512.png"), "the Sangathan's logo");
+    assert.ok(!preview.html.includes("<b>Patidar"), "names are escaped in the email");
+    assert.equal(preview.sms, "Happy Birthday Neha <b>Patidar</b>");
+    const testMail = (await api("greetingTest", [], { token: TOKENS.admin }).send(texts)).body;
+    assert.deepEqual([testMail.sent, testMail.detail], [false, "Email (SMTP) is not set up on the server."]);
+
+    const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
+    await query(
+      `INSERT INTO family_members (id, family_id, name, relationship, dob, mobile, email, status) VALUES
+        ('gr-own', ?, 'Greeting Own', 'Brother', ?, '9811112222', 'own@test.local', 'ACTIVE'),
+        ('gr-child', ?, 'Greeting Child', 'Son', ?, NULL, NULL, 'PENDING'),
+        ('gr-gone', ?, 'Greeting Gone', 'Son', ?, NULL, NULL, 'INACTIVE')`,
+      [FAMILY1, `1990-${today.md}`, FAMILY1, `2016-${today.md}`, FAMILY1, `2000-${today.md}`],
+    );
+    try {
+      const day = (await api("greetingDay", [], { token: TOKENS.admin })).body;
+      const person = (id) => day.people.find((p) => p.memberId === id);
+      assert.deepEqual([person("gr-own").email, person("gr-own").emailToHead, person("gr-own").mobile], ["own@test.local", false, "9811112222"]);
+      assert.deepEqual([person("gr-child").name, person("gr-child").email, person("gr-child").emailToHead], ["Greeting Child", "member@test.local", true]);
+      assert.equal(person("gr-child").mobile, "9200000001", "the family's contact number");
+      assert.equal(person("gr-gone"), undefined, "an inactive member is not greeted");
+      assert.equal(person("gr-own").emailStatus.status, "WAITING");
+
+      const run = (await api("greetingRun", [], { token: TOKENS.admin })).body;
+      assert.equal(run.due, true);
+      const after = (await api("greetingDay", [], { token: TOKENS.admin })).body;
+      const own = after.people.find((p) => p.memberId === "gr-own");
+      assert.deepEqual([own.emailStatus.status, own.emailStatus.detail], ["SKIPPED", "Email (SMTP) is not set up on the server."]);
+      assert.deepEqual([own.smsStatus.status, own.smsStatus.detail], ["SKIPPED", "SMS / WhatsApp is not set up on the server."]);
+      const [{ n }] = await query("SELECT COUNT(*) AS n FROM birthday_greetings WHERE member_id IN ('gr-own', 'gr-child')");
+      assert.equal(Number(n), 4, "one row per member and channel");
+      await api("greetingRun", [], { token: TOKENS.admin });
+      const [{ again }] = await query("SELECT COUNT(*) AS again FROM birthday_greetings WHERE member_id IN ('gr-own', 'gr-child')");
+      assert.equal(Number(again), 4, "running again never sends twice");
+      const [childEmail] = await query("SELECT recipient, sent_to_head FROM birthday_greetings WHERE member_id = 'gr-child' AND channel = 'EMAIL'");
+      assert.deepEqual([childEmail.recipient, Number(childEmail.sent_to_head)], ["member@test.local", 1]);
+    } finally {
+      await query("DELETE FROM family_members WHERE id IN ('gr-own', 'gr-child', 'gr-gone')");
+      await query("DELETE FROM birthday_greeting_settings");
+    }
+  });
+});
+
 describe("audit log: every deletion is recorded; only the super admin reads it", () => {
   test("a member deleting their family member is logged with who, what and a copy of the record", async () => {
     const added = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({

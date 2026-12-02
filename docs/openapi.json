@@ -9586,6 +9586,295 @@
         ]
       }
     },
+    "/api/v1/birthday-greetings/settings": {
+      "get": {
+        "operationId": "BirthdayGreetingsController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Settings with defaults, placeholders, emailConfigured, smsChannel (SMS | WHATSAPP | null)"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Greeting texts, channels on/off, send hour, and whether email / SMS are set up on the server",
+        "tags": [
+          "birthday-greetings"
+        ]
+      },
+      "put": {
+        "operationId": "BirthdayGreetingsController_save",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GreetingSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved settings"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the greeting texts and options",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/previews": {
+      "post": {
+        "operationId": "BirthdayGreetingsController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ subject, html, text, sms }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Render the email (subject, HTML, text) and SMS for these texts and a sample name",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/tests": {
+      "post": {
+        "operationId": "BirthdayGreetingsController_test",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ to, sent, detail }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send a test greeting email (these texts) to the admin's own email",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings": {
+      "get": {
+        "operationId": "BirthdayGreetingsController_day",
+        "parameters": [
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "YYYY-MM-DD (India date); today by default",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ date, sendHour, people: [...] }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A day's birthdays (today by default): where each greeting goes and its email / SMS status",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
+    "/api/v1/birthday-greetings/runs": {
+      "post": {
+        "operationId": "BirthdayGreetingsController_run",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "{ date, due, sent, failed, skipped }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send today's greetings now (only those not sent yet; never twice)",
+        "tags": [
+          "birthday-greetings"
+        ]
+      }
+    },
     "/api/v1/sagun-cards/stats": {
       "get": {
         "operationId": "SagunCardsController_stats",
@@ -21141,6 +21430,67 @@
         },
         "required": [
           "moderationStatus"
+        ]
+      },
+      "GreetingSettingsDto": {
+        "type": "object",
+        "properties": {
+          "emailSubject": {
+            "type": "string"
+          },
+          "emailBody": {
+            "type": "string"
+          },
+          "smsText": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sample name for the preview / test"
+          },
+          "emailEnabled": {
+            "type": "boolean"
+          },
+          "smsEnabled": {
+            "type": "boolean"
+          },
+          "sendHour": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 23,
+            "description": "India-time hour from which the day's greetings are sent"
+          }
+        },
+        "required": [
+          "emailSubject",
+          "emailBody",
+          "smsText",
+          "emailEnabled",
+          "smsEnabled",
+          "sendHour"
+        ]
+      },
+      "PreviewDto": {
+        "type": "object",
+        "properties": {
+          "emailSubject": {
+            "type": "string"
+          },
+          "emailBody": {
+            "type": "string"
+          },
+          "smsText": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sample name for the preview / test"
+          }
+        },
+        "required": [
+          "emailSubject",
+          "emailBody",
+          "smsText"
         ]
       },
       "SagunCardSelectionDto": {

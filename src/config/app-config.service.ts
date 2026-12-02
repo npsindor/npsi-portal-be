@@ -17,6 +17,15 @@ export class AppConfigService {
   get port(): number {
     return Number(this.get("API_PORT") || 4000);
   }
+  // The daily birthday greeting job sends real emails / SMS to members, so it runs only on the live server
+  // (APP_ENV=production) unless BIRTHDAY_GREETINGS_JOB says otherwise: "true" turns it on elsewhere, "false" turns it
+  // off. A laptop or the test server (often a copy of real member data) never greets members by itself.
+  get birthdayGreetingsJob(): boolean {
+    const flag = this.get("BIRTHDAY_GREETINGS_JOB");
+    if (flag === "true") return true;
+    if (flag === "false") return false;
+    return this.appEnv === "production";
+  }
   get frontendUrl(): string {
     return (this.get("FRONTEND_URL") || "http://localhost:5173").replace(/\/+$/, "");
   }
@@ -68,6 +77,10 @@ export class AppConfigService {
       smsOtpVar: this.get("MSG91_SMS_OTP_VAR") || "otp",
       // OTP widget with the default template: SMS without our own DLT registration (MSG91 generates and checks the code).
       widgetId: this.get("MSG91_WIDGET_ID"),
+      // Birthday SMS: a DLT-approved MSG91 flow (Indian operators deliver only registered templates); the member's name
+      // goes in the variable MSG91_SMS_BIRTHDAY_VAR (default "name").
+      smsBirthdayTemplateId: this.get("MSG91_SMS_BIRTHDAY_TEMPLATE_ID"),
+      smsBirthdayVar: this.get("MSG91_SMS_BIRTHDAY_VAR") || "name",
     };
   }
   // Payment screenshots hold bank details: kept outside the public uploads folder.
