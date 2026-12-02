@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { communityAccount } from "../common/eligibility/community-account.js";
+import { LINKED_MEMBER } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { randomId } from "../common/utils/crypto.js";
@@ -119,7 +120,7 @@ export class SehatService {
   }
   private async membershipId(user: UserRow, membershipId: string, tx: Db = this.db) {
     const member = await tx.familyMember.findFirst({
-      where: { membershipId: membershipId.trim(), email: user.email, status: { in: ["ACTIVE", "Active", "APPROVED"] }, family: { status: "ACTIVE" } },
+      where: { membershipId: membershipId.trim(), email: user.email, ...LINKED_MEMBER, family: { status: "ACTIVE" } },
     });
     if (!member) throw new ApiError(400, "SEHAT_MEMBERSHIP_ID");
   }

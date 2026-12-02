@@ -6,7 +6,7 @@ import { FAM, type FakeAccountRecords, fakeMembership, fakeModelRepo, fakePrisma
 import { admin, as, rejectsWith, user } from "../testing/fakes.js";
 import { familyMemberRow } from "../testing/rows.js";
 import type { FamilyMembersRepository } from "./family-members.repository.js";
-import { FamilyMembersService } from "./family-members.service.js";
+import { FamilyMembersService, HEAD_ONLY, ONE_HEAD } from "./family-members.service.js";
 
 const member = () => user({ id: "u-m" });
 const build = (accounts?: FakeAccountRecords) => {
@@ -87,23 +87,58 @@ describe("FamilyMembersService", () => {
       "a head can't change status either way",
     );
   });
-  test("a new mobile or email keeps the member ACTIVE, also when it is already someone's login", async () => {
-    const { service } = build({ users: [{ id: "u-someone", email: "someone@example.com", role: "user" }] });
-    assert.equal((await service.update("m-own", { email: "SON@example.com", mobile: "+91 90000 00001" }, member())).status, "ACTIVE", "same contact");
-    assert.equal((await service.update("m-own", { mobile: "9000000099", email: "new@example.com" }, member())).status, "ACTIVE");
-    assert.equal((await service.update("m-own", { email: "someone@example.com" }, member())).status, "ACTIVE", "that login joins this family");
-  });
-  test("adding a member whose email is already a login is ACTIVE at once, like any other member", async () => {
+  test("a changed mobile / email keeps the member ACTIVE; one outside the family waits for its owner to accept", async () => {
     const { service } = build({
       users: [
-        { id: "u-someone", email: "someone@example.com", role: "user" },
-        { id: "u-m", email: "me@example.com", role: "user" },
+        { id: "u-someone", email: "someone@example.com", role: "user", status: "active" },
+        { id: "u-son", email: "son@example.com", role: "user", status: "active", isVerified: true },
+      ],
+      families: [{ familyId: FAM, email: "member@example.com", status: "ACTIVE" }],
+      members: [{ id: "m-own", familyId: FAM, email: "son@example.com", status: "ACTIVE", family: { status: "ACTIVE" } }],
+    });
+    const same = await service.update("m-own", { email: "SON@example.com", mobile: "+91 90000 00001" }, member());
+    assert.deepEqual([same.status, same.linkPending], ["ACTIVE", false], "unchanged contacts");
+    const someone = await service.update("m-own", { email: "someone@example.com" }, member());
+    assert.deepEqual([someone.status, someone.linkPending], ["ACTIVE", true], "another person's login waits for them");
+    const stillWaiting = await service.update("m-own", { email: "son@example.com" }, member());
+    assert.equal(stillWaiting.linkPending, true, "the other contact (a number nobody registered) still waits");
+    const back = await service.update("m-own", { email: "son@example.com", mobile: "" }, member());
+    assert.equal(back.linkPending, false, "a login already in this family needs no acceptance");
+  });
+  test("adding a member: own contact or a login of this family links at once; anyone else's (or a new number) waits", async () => {
+    const { service } = build({
+      users: [
+        { id: "u-someone", email: "someone@example.com", role: "user", status: "active" },
+        { id: "u-m", email: "me@example.com", role: "user", status: "active" },
       ],
     });
-    const add = (email: string) =>
-      service.create({ familyId: FAM, name: "Someone", relationship: "Brother", email }, user({ id: "u-m", email: "me@example.com" }));
-    assert.equal((await add("Someone@Example.com")).status, "ACTIVE");
-    assert.equal((await add("me@example.com")).status, "ACTIVE");
+    const add = (extra: object) =>
+      service.create({ familyId: FAM, name: "Someone", relationship: "Brother", ...extra }, user({ id: "u-m", email: "me@example.com", phone: "9000000055" }));
+    const other = await add({ email: "Someone@Example.com" });
+    assert.deepEqual([other.status, other.linkPending], ["ACTIVE", true]);
+    assert.equal((await add({ email: "me@example.com" })).linkPending, false, "the head's own email");
+    assert.equal((await add({ mobile: "9000000055" })).linkPending, false, "the head's own verified mobile (e.g. on a child)");
+    assert.equal((await add({ mobile: "9000000066" })).linkPending, true, "a number nobody registered yet: whoever registers with it decides");
+    assert.equal((await add({ name: "No contact" })).linkPending, false);
+  });
+  test("only the head's login adds, edits and removes members; another member edits only their own record", async () => {
+    const { service } = build();
+    const kid = user({ id: "u-kid" });
+    await rejectsWith(service.create({ familyId: FAM, name: "New", relationship: "Son" }, kid), 403, HEAD_ONLY);
+    assert.equal((await service.update("m-own", { name: "My own name" }, kid)).name, "My own name", "their own record");
+    const added = await service.create({ familyId: FAM, name: "Sibling", relationship: "Daughter" }, member());
+    await rejectsWith(service.update(added.id, { name: "Not mine" }, kid), 403, HEAD_ONLY);
+    await rejectsWith(service.remove(added.id, kid), 403, HEAD_ONLY);
+    // Nobody else makes themselves the head (that would hand over the head's rights).
+    await rejectsWith(service.update("m-own", { relationship: "Head" }, kid), 403, ONE_HEAD);
+  });
+  test("one head per family: the head's login may add the head record only while the family has none", async () => {
+    const none = build();
+    assert.equal((await none.service.create({ familyId: FAM, name: "Me", relationship: "Head" }, member())).relationship, "Head", "an older family without one");
+    const { service } = build({ members: [{ id: "m-head", familyId: FAM, relationship: "Head", status: "ACTIVE" }] });
+    await rejectsWith(service.create({ familyId: FAM, name: "Second", relationship: "Head" }, member()), 403, ONE_HEAD);
+    const added = await service.create({ familyId: FAM, name: "Sibling", relationship: "Daughter" }, member());
+    await rejectsWith(service.update(added.id, { relationship: "Self" }, member()), 403, ONE_HEAD);
   });
   test("a head can't add an active member of another family (that is a transfer) or an administrator's email", async () => {
     const { service } = build({

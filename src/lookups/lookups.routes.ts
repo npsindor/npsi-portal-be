@@ -2,6 +2,7 @@
 // the rate-limit wiring.
 export const LOOKUP_ROUTES = {
   verifyFamily: "family-verifications/:familyId",
+  verifyCard: "card-verifications/:token",
   applicationStatus: "application-status",
   mobileAvailability: "mobile-availability",
   emailAvailability: "email-availability",

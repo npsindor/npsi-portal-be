@@ -8,8 +8,10 @@ export class PublicFamilyVo {
   @ApiProperty({ type: "string", nullable: true }) familyName!: string | null;
   @ApiProperty({ type: "string", nullable: true, example: "R*** P***", description: "Head of family, masked" }) headName!: string | null;
   @ApiProperty({ type: "string", nullable: true, example: "ACTIVE" }) status!: string | null;
-  @ApiProperty({ type: "string", format: "date-time", nullable: true }) registrationDate!: Date | null;
-  @ApiProperty({ example: 4 }) memberCount!: number;
+  @ApiProperty({ type: "string", format: "date-time", nullable: true, description: "Card check only (null on a lookup by family id)" })
+  registrationDate!: Date | null;
+  @ApiProperty({ type: "integer", nullable: true, example: 4, description: "Card check only (null on a lookup by family id)" })
+  memberCount!: number | null;
 }
 
 export class FamilyVerificationVo {

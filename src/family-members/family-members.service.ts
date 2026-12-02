@@ -1,7 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { type AdminScope, adminScopeOf, OUTSIDE_VILLAGES, SUPER_ADMIN_SCOPE, villageAllowed } from "../common/admin-access/admin-scope.js";
 import { DEFAULT_LIMIT, toOrderBy } from "../common/dto/list-query.dto.js";
-import { loginAccount } from "../common/eligibility/login-account.js";
+import { communityAccount } from "../common/eligibility/community-account.js";
+import { LINKED_MEMBER, loginAccount, verifiedPhone } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { randomId } from "../common/utils/crypto.js";
@@ -53,6 +54,10 @@ export const MEMBER_ELSEWHERE =
 // without the head's birthday) in November 2026. Only an administrator changes who the head is.
 export const HEAD_NOT_REMOVABLE = "The head of the family can't be removed. Ask an administrator if the head needs to change.";
 export const HEAD_STAYS_HEAD = "The head of the family's relationship can't be changed. Ask an administrator if the head needs to change.";
+// How a stored login mobile may be written (older rows keep the +91 / 0 the person typed).
+const phoneSpellings = (mobile: string): string[] => [mobile, `+91${mobile}`, `+91 ${mobile}`, `+91-${mobile}`, `91${mobile}`, `0${mobile}`];
+export const ONE_HEAD = "A family has one head. Ask an administrator if the head needs to change.";
+export const HEAD_ONLY = "Only the head of the family can add, edit or remove members. You can edit your own details.";
 export const ADMIN_EMAIL_MEMBER = "This email belongs to an administrator account and can't be added as a family member.";
 
 // A spouse, father or mother is married by the relationship itself (the rule Shagun Bandhan uses).
@@ -66,8 +71,10 @@ const sameText = (a: string | null | undefined, b: string | null | undefined) =>
 // remove the members of their own family. Every change recounts the families'
 // member counts in the same transaction.
 // A registered family (approved, so its ₹500 fee was verified) adds and edits its own members without an admin: they
-// are ACTIVE at once (events, the card; Shagun only when the family ticks it for an eligible member), also when their
-// email or mobile is already someone's login (that login then belongs to this family).
+// are ACTIVE at once (events, the card; Shagun only when the family ticks it for an eligible member). A mobile / email
+// typed in for someone outside the family (another person's login, or a person not registered yet) links no login
+// until that person accepts in their own portal (linkPending; GET /me/family-invitations): a family can never pull
+// someone else's account in, nor stop them registering their own family (security finding 1, December 2026).
 // A Student account is only the student: it has no family, so it can't add family members.
 export const STUDENT_NO_MEMBERS = "A student account can't add family members. Student registration is for the student only.";
 
@@ -94,10 +101,15 @@ export class FamilyMembersService {
 
   async create(dto: CreateFamilyMemberDto, user: UserRow): Promise<FamilyMemberVo> {
     let input = dto;
+    let linkPending = false;
     if (user.role !== "admin") {
-      const ownFamilyId = await this.membership.ownFamilyId(user);
+      const role = await this.membership.familyRole(user);
+      const ownFamilyId = role?.familyId ?? null;
       if (!ownFamilyId && (await loginAccount(this.prisma, user)).type === "STUDENT") throw new ApiError(403, STUDENT_NO_MEMBERS);
       if (!ownFamilyId || dto.familyId !== ownFamilyId) throw new ApiError(403, "You can only add members to your own family.");
+      if (!role?.head) throw new ApiError(403, HEAD_ONLY);
+      // The head's own record may be added once (older families have none yet); never a second head.
+      if (isHeadRelationship(dto.relationship) && (await this.hasHead(ownFamilyId))) throw new ApiError(403, ONE_HEAD);
       input = { ...pick(dto, MEMBER_FIELDS), familyId: ownFamilyId } as CreateFamilyMemberDto;
       assertNoMarkup(input);
       input.photoUrl = memberPhoto(input.photoUrl);
@@ -105,10 +117,11 @@ export class FamilyMembersService {
       if (impliesMarried(input.relationship)) input.maritalStatus = "MARRIED";
       await this.assertContactsFree(ownFamilyId, input, null);
       input.status = "ACTIVE";
+      linkPending = await this.needsConsent(ownFamilyId, input, user);
     }
     const row = await this.prisma.$transaction(async (tx) => {
       const [membershipId] = nextMemberIds(input.familyId, await this.repo.latestDisplayIds(memberIdPrefix(input.familyId), tx));
-      const created = await this.repo.create({ id: randomId(), membershipId, ...toCreateData(input) }, tx);
+      const created = await this.repo.create({ id: randomId(), membershipId, ...toCreateData(input), linkPending }, tx);
       await this.repo.recountFamilies([created.familyId], tx);
       return created;
     });
@@ -139,19 +152,26 @@ export class FamilyMembersService {
 
   async update(id: string, dto: UpdateFamilyMemberDto, user: UserRow): Promise<FamilyMemberVo> {
     let input: UpdateFamilyMemberDto = dto;
+    let linkPending: boolean | undefined;
     // A staff member with family access approves (or deactivates) members of their villages' families: status only.
     const staff = user.role !== "admin" ? await this.staffStatusChange(id, dto, user) : null;
     if (staff) input = { status: dto.status };
     else if (user.role !== "admin") {
-      const ownFamilyId = await this.membership.ownFamilyId(user);
+      const role = await this.membership.familyRole(user);
+      const ownFamilyId = role?.familyId ?? null;
       if (!ownFamilyId) throw new ApiError(403, "No family found for your account.");
       const member = await this.repo.findById(id);
       if (!member || member.familyId !== ownFamilyId) throw new ApiError(403, "You can only update members of your own family.");
+      if (!role?.head && role?.memberId !== member.id) throw new ApiError(403, HEAD_ONLY);
       input = pick(dto, MEMBER_FIELDS);
       assertNoMarkup(input);
       input.photoUrl = memberPhoto(input.photoUrl, member.photoUrl);
       if (isHeadRelationship(member.relationship) && input.relationship !== undefined && !isHeadRelationship(input.relationship))
         throw new ApiError(403, HEAD_STAYS_HEAD);
+      // Nobody makes themselves (or another member) the head: that would hand over the head's rights. Only the head's
+      // login may mark a record as the head, and only while the family has none.
+      if (!isHeadRelationship(member.relationship) && isHeadRelationship(input.relationship) && (!role?.head || (await this.hasHead(ownFamilyId))))
+        throw new ApiError(403, ONE_HEAD);
       // Checked when the education or relationship changes (an older record keeps what it had until then).
       const relationship = input.relationship ?? member.relationship;
       const education = input.education !== undefined ? input.education : member.education;
@@ -161,10 +181,19 @@ export class FamilyMembersService {
       if (educationTouched && educationNotAllowed(relationship, education)) throw new ApiError(400, EDUCATION_FROM_8TH);
       if (impliesMarried(relationship)) input = { ...input, maritalStatus: "MARRIED" };
       await this.assertContactsFree(ownFamilyId, input, member.id);
+      // A changed mobile / email is checked again: someone outside the family has to accept it first.
+      const emailChanged = input.email !== undefined && !sameText(input.email, member.email);
+      const mobileChanged = input.mobile !== undefined && tenDigits(input.mobile) !== tenDigits(member.mobile);
+      if (emailChanged || mobileChanged)
+        linkPending = await this.needsConsent(
+          ownFamilyId,
+          { email: input.email !== undefined ? input.email : member.email, mobile: input.mobile !== undefined ? input.mobile : member.mobile },
+          user,
+        );
     }
     const row = await this.prisma.$transaction(async (tx) => {
       const fromFamilyId = (await this.repo.findById(id, tx))?.familyId;
-      const updated = await this.repo.update(id, toUpdateData(input), tx);
+      const updated = await this.repo.update(id, { ...toUpdateData(input), linkPending }, tx);
       // An admin may move a member to another family: both counts change.
       if (updated && fromFamilyId !== updated.familyId) await this.repo.recountFamilies([fromFamilyId, updated.familyId], tx);
       return updated;
@@ -189,6 +218,29 @@ export class FamilyMembersService {
     return true;
   }
 
+  private async hasHead(familyId: string): Promise<boolean> {
+    const members = await this.prisma.familyMember.findMany({ where: { familyId }, select: { relationship: true } });
+    return members.some((member) => isHeadRelationship(member.relationship));
+  }
+
+  // Whether this mobile / email has to be accepted by its owner before it links a login to the family: true unless each
+  // given contact is the acting login's own or belongs to a login that is already part of this family. A contact nobody
+  // has registered yet waits too (whoever registers with it later decides).
+  private async needsConsent(familyId: string, input: { email?: string | null; mobile?: string | null }, user: UserRow): Promise<boolean> {
+    const email = input.email?.trim().toLowerCase() || null;
+    const mobile = tenDigits(input.mobile);
+    const others: Prisma.UserWhereInput[] = [
+      ...(email && !sameText(email, user.email) ? [{ email }] : []),
+      ...(mobile && mobile !== verifiedPhone(user) ? [{ phone: { in: phoneSpellings(mobile) }, phoneVerified: true }] : []),
+    ];
+    for (const contact of others) {
+      const logins = await this.prisma.user.findMany({ where: { ...contact, id: { not: user.id } }, take: 5 });
+      if (!logins.length) return true;
+      for (const login of logins) if ((await communityAccount(this.prisma, login))?.familyId !== familyId) return true;
+    }
+    return false;
+  }
+
   // A head may not add a person who is already an active member of another family (that is a transfer), nor an
   // administrator's email.
   private async assertContactsFree(familyId: string, input: { mobile?: string | null; email?: string | null }, memberId: string | null): Promise<void> {
@@ -199,7 +251,7 @@ export class FamilyMembersService {
     const contact: Prisma.FamilyMemberWhereInput[] = [...(mobile ? [{ mobileDigits: mobile }] : []), ...(email ? [{ email }] : [])];
     if (!contact.length) return;
     const elsewhere = await this.prisma.familyMember.findFirst({
-      where: { OR: contact, status: { in: ["ACTIVE", "Active", "APPROVED"] }, familyId: { not: familyId }, ...(memberId ? { id: { not: memberId } } : {}) },
+      where: { OR: contact, ...LINKED_MEMBER, familyId: { not: familyId }, ...(memberId ? { id: { not: memberId } } : {}) },
       select: { id: true },
     });
     if (elsewhere) throw new ApiError(409, MEMBER_ELSEWHERE);
@@ -207,9 +259,11 @@ export class FamilyMembersService {
 
   async remove(id: string, user: UserRow): Promise<void> {
     if (user.role !== "admin") {
-      const ownFamilyId = await this.membership.ownFamilyId(user);
+      const role = await this.membership.familyRole(user);
+      const ownFamilyId = role?.familyId ?? null;
       const member = await this.repo.findById(id);
       if (!ownFamilyId || !member || member.familyId !== ownFamilyId) throw new ApiError(403, "You can only remove members of your own family.");
+      if (!role?.head) throw new ApiError(403, HEAD_ONLY);
       if (isHeadRelationship(member.relationship)) throw new ApiError(403, HEAD_NOT_REMOVABLE);
     }
     await this.prisma.$transaction(async (tx) => {

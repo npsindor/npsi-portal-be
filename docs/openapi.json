@@ -1857,6 +1857,16 @@
               }
             }
           },
+          "403": {
+            "description": "Not an approved family or student account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
           "404": {
             "description": "",
             "content": {
@@ -1876,7 +1886,52 @@
             "bearer": []
           }
         ],
-        "summary": "Verify a membership card: family summary by family id (logged-in members only)",
+        "summary": "Look up a family by its id to confirm its name (transfer form; approved members only)",
+        "tags": [
+          "public lookups"
+        ]
+      }
+    },
+    "/api/v1/card-verifications/{token}": {
+      "get": {
+        "operationId": "LookupsController_verifyCard",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "description": "The token in the membership card's QR code",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyVerificationVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "summary": "Verify a membership card by the random token in its QR code (public)",
         "tags": [
           "public lookups"
         ]
@@ -1973,6 +2028,26 @@
               }
             }
           },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded"
           },
@@ -1987,7 +2062,12 @@
             }
           }
         },
-        "summary": "Whether a mobile number is already registered anywhere on the portal",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether a mobile number is already registered anywhere on the portal (admins)",
         "tags": [
           "public lookups"
         ]
@@ -2019,6 +2099,26 @@
               }
             }
           },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded"
           },
@@ -2033,7 +2133,12 @@
             }
           }
         },
-        "summary": "Whether an email is already registered anywhere on the portal",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether an email is already registered anywhere on the portal (admins)",
         "tags": [
           "public lookups"
         ]
@@ -8926,6 +9031,9 @@
         "responses": {
           "200": {
             "description": "[{ id, name, place, photoUrl }]"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
           }
         },
         "summary": "Public: name, village and photo of the family heads shown on the home page, A to Z by name (no ids or contacts)",
@@ -8941,9 +9049,12 @@
         "responses": {
           "200": {
             "description": "[{ id, name, place, photoUrl }] — no birth date or age"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
           }
         },
-        "summary": "Public: today's birthdays (India time) of adult members of the families shown on the home page",
+        "summary": "Public: today's birthdays (India time) of members of the families shown on the home page",
         "tags": [
           "Home page"
         ]
@@ -10136,6 +10247,238 @@
           }
         ],
         "summary": "The logged-in member's family's event registrations, cancelled ones included (newest first)",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/family-invitations": {
+      "get": {
+        "operationId": "MeController_familyInvitations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyInvitationVo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Families that added this account's verified mobile / email to a member and wait for it to accept",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/family-invitations/{memberId}/acceptance": {
+      "post": {
+        "operationId": "MeController_acceptFamilyInvitation",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFamilyVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Administrator accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account already belongs to another family (use a transfer request)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Accept: the account joins that family through the member record (returns the account's family)",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/family-invitations/{memberId}": {
+      "delete": {
+        "operationId": "MeController_declineFamilyInvitation",
+        "parameters": [
+          {
+            "name": "memberId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decline (\"this isn't me\"): this account's mobile / email is taken off the member; the member stays",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/home-visibility": {
+      "put": {
+        "operationId": "MeController_setHomeVisibility",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyHomeVisibilityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyHomeVisibilityVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "showOnHome missing or not true / false",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the head's login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The head shows or hides the family on the home page (family heads, birthday wishes); on by default",
         "tags": [
           "me"
         ]
@@ -14958,6 +15301,11 @@
             "type": "boolean",
             "description": "Head photo and birthday wishes shown on the home page"
           },
+          "verifyToken": {
+            "type": "string",
+            "nullable": true,
+            "description": "Token for the membership card's QR code (GET /card-verifications/:token)"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -14987,6 +15335,7 @@
           "memberCount",
           "applicationId",
           "showOnHome",
+          "verifyToken",
           "createdAt",
           "updatedAt"
         ]
@@ -15064,6 +15413,10 @@
             "type": "string",
             "nullable": true
           },
+          "linkPending": {
+            "type": "boolean",
+            "description": "The mobile / email belongs to someone outside the family: it links their login only after they accept in their own portal"
+          },
           "linkedStudentId": {
             "type": "string",
             "nullable": true
@@ -15095,6 +15448,7 @@
           "address",
           "photoUrl",
           "status",
+          "linkPending",
           "linkedStudentId",
           "createdAt",
           "updatedAt"
@@ -15265,11 +15619,14 @@
           "registrationDate": {
             "type": "string",
             "format": "date-time",
-            "nullable": true
+            "nullable": true,
+            "description": "Card check only (null on a lookup by family id)"
           },
           "memberCount": {
-            "type": "number",
-            "example": 4
+            "type": "integer",
+            "nullable": true,
+            "example": 4,
+            "description": "Card check only (null on a lookup by family id)"
           }
         },
         "required": [
@@ -20359,12 +20716,23 @@
                 "$ref": "#/components/schemas/StudentVo"
               }
             ]
+          },
+          "canManageMembers": {
+            "type": "boolean",
+            "description": "This login is the head's: it may add, edit and remove members (others edit only their own)"
+          },
+          "myMemberId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The member record this login is linked to, if any"
           }
         },
         "required": [
           "family",
           "members",
-          "student"
+          "student",
+          "canManageMembers",
+          "myMemberId"
         ]
       },
       "FeedbackVo": {
@@ -20645,6 +21013,71 @@
           "registrantEmail",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "FamilyInvitationVo": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "description": "The family member record (id)"
+          },
+          "memberName": {
+            "type": "string",
+            "example": "Sunita Patidar"
+          },
+          "relationship": {
+            "type": "string",
+            "example": "Wife"
+          },
+          "familyId": {
+            "type": "string",
+            "example": "NPSI-FAM-000012"
+          },
+          "familyName": {
+            "type": "string",
+            "nullable": true
+          },
+          "headName": {
+            "type": "string",
+            "nullable": true
+          },
+          "village": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "memberId",
+          "memberName",
+          "relationship",
+          "familyId",
+          "familyName",
+          "headName",
+          "village"
+        ]
+      },
+      "MyHomeVisibilityDto": {
+        "type": "object",
+        "properties": {
+          "showOnHome": {
+            "type": "boolean",
+            "description": "true shows the family on the home page (the head in the family heads, members' birthday wishes)"
+          }
+        },
+        "required": [
+          "showOnHome"
+        ]
+      },
+      "MyHomeVisibilityVo": {
+        "type": "object",
+        "properties": {
+          "showOnHome": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "showOnHome"
         ]
       },
       "UploadFileDto": {

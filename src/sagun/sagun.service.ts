@@ -2,6 +2,7 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Injectable } from "@nestjs/common";
 import { communityAccount } from "../common/eligibility/community-account.js";
+import { LINKED_MEMBER } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { randomId } from "../common/utils/crypto.js";
@@ -116,7 +117,7 @@ export class SagunService {
     const family = await this.db.family.findFirst({ where: { email: user.email, status: "ACTIVE" }, select: { familyId: true } });
     if (family?.familyId) return family.familyId;
     const member = await this.db.familyMember.findFirst({
-      where: { email: user.email, status: { in: ["ACTIVE", "Active", "APPROVED"] }, family: { status: "ACTIVE" } },
+      where: { email: user.email, ...LINKED_MEMBER, family: { status: "ACTIVE" } },
       select: { familyId: true },
     });
     return member?.familyId ?? null;

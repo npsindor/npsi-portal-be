@@ -1,5 +1,6 @@
-import { Controller, Get, Module } from "@nestjs/common";
-import { ApiOkResponse, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { Controller, Get, type MiddlewareConsumer, Module, type NestModule, RequestMethod } from "@nestjs/common";
+import { ApiOkResponse, ApiOperation, ApiTags, ApiTooManyRequestsResponse } from "@nestjs/swagger";
+import { homeListLimiter } from "../common/rate-limit/limiters.js";
 import { HomeMembersService } from "./home-members.service.js";
 
 @ApiTags("Home page")
@@ -10,17 +11,25 @@ export class HomeMembersController {
   @Get("family-heads")
   @ApiOperation({ summary: "Public: name, village and photo of the family heads shown on the home page, A to Z by name (no ids or contacts)" })
   @ApiOkResponse({ description: "[{ id, name, place, photoUrl }]" })
+  @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
   familyHeads() {
     return this.service.familyHeads();
   }
 
   @Get("birthdays")
-  @ApiOperation({ summary: "Public: today's birthdays (India time) of adult members of the families shown on the home page" })
+  @ApiOperation({ summary: "Public: today's birthdays (India time) of members of the families shown on the home page" })
   @ApiOkResponse({ description: "[{ id, name, place, photoUrl }] — no birth date or age" })
+  @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
   birthdays() {
     return this.service.birthdaysToday();
   }
 }
 
 @Module({ controllers: [HomeMembersController], providers: [HomeMembersService] })
-export class HomeMembersModule {}
+export class HomeMembersModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(homeListLimiter)
+      .forRoutes({ path: "home-members/family-heads", method: RequestMethod.GET }, { path: "home-members/birthdays", method: RequestMethod.GET });
+  }
+}

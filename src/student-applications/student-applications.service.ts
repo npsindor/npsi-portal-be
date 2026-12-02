@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { APPROVE_THROUGH_REVIEW } from "../applications/applications.service.js";
 import { type AdminScope, SUPER_ADMIN_SCOPE } from "../common/admin-access/admin-scope.js";
 import { DEFAULT_LIMIT, toOrderBy } from "../common/dto/list-query.dto.js";
-import { bindsToFamily, loginAccountForEmail, STUDENT_EMAIL_IS_FAMILY_LOGIN } from "../common/eligibility/login-account.js";
+import { bindsToFamily, LINKED_MEMBER, loginAccountForEmail, STUDENT_EMAIL_IS_FAMILY_LOGIN, verifiedPhone } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
 import { RECAPTCHA_FAILED, RecaptchaService } from "../common/recaptcha/recaptcha.service.js";
 import type { UserRow } from "../common/session/session.service.js";
@@ -54,11 +54,12 @@ export class StudentApplicationsService {
     let familyLink: { linkedFamilyId: string; linkedMemberId: string; linkedMembershipId: string | null } | null = null;
     if (memberId) {
       if (!user || user.role !== "user") throw new ApiError(403, "Sign in with the family member account to link a student to family records.");
-      const userMobile = normalizeMobile(user.phone);
+      // Only a mobile the account confirmed by OTP finds a family through a member record.
+      const userMobile = verifiedPhone(user);
       let familyId = await this.membership.ownFamilyId(user);
       if (!familyId && userMobile) {
         familyId =
-          (await this.prisma.familyMember.findFirst({ where: { mobileDigits: userMobile, status: "ACTIVE" }, select: { familyId: true } }))?.familyId ?? null;
+          (await this.prisma.familyMember.findFirst({ where: { mobileDigits: userMobile, ...LINKED_MEMBER }, select: { familyId: true } }))?.familyId ?? null;
       }
       if (!familyId) throw new ApiError(403, "No approved family membership is linked to this account.");
       const member = await this.prisma.familyMember.findFirst({ where: { id: memberId, familyId, status: "ACTIVE" } });

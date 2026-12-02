@@ -21,6 +21,8 @@ export class FamilyVo {
   @ApiProperty({ type: "integer", nullable: true }) memberCount!: number | null;
   @ApiProperty({ type: "string", nullable: true }) applicationId!: string | null;
   @ApiProperty({ type: "boolean", description: "Head photo and birthday wishes shown on the home page" }) showOnHome!: boolean;
+  @ApiProperty({ type: "string", nullable: true, description: "Token for the membership card's QR code (GET /card-verifications/:token)" })
+  verifyToken!: string | null;
   @ApiProperty({ type: "string", format: "date-time" }) createdAt!: Date;
   @ApiProperty({ type: "string", format: "date-time" }) updatedAt!: Date;
 }
@@ -45,6 +47,7 @@ export const toFamilyVo = (row: Family): FamilyVo => ({
   memberCount: row.memberCount,
   applicationId: row.applicationId,
   showOnHome: row.showOnHome,
+  verifyToken: row.verifyToken ?? null,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });

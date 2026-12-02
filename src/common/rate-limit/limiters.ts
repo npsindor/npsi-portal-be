@@ -14,6 +14,8 @@ export const otpLimiter = limiter(10 * 60 * 1000, 10);
 // Public lookups return real PII on a match (QR membership cards, application
 // tracking); this keeps one-off lookups working while stopping bulk scraping.
 export const publicLookupLimiter = limiter(15 * 60 * 1000, 30);
+// Looking a family up by its (sequential) id, for the transfer form: kept low so nobody walks through every family.
+export const familyLookupLimiter = limiter(15 * 60 * 1000, 10);
 export const uploadLimiter = limiter(15 * 60 * 1000, 40);
 // Public Sagun submissions are checked against account and family membership before any record is saved.
 export const sagunSubmitLimiter = limiter(15 * 60 * 1000, 15);
@@ -28,5 +30,8 @@ export const roomBrowseLimiter = limiter(15 * 60 * 1000, 150);
 export const roomSubmitLimiter = limiter(15 * 60 * 1000, 15);
 // Global search runs as the visitor types (debounced), so it gets its own, more generous counter.
 export const searchLimiter = limiter(15 * 60 * 1000, 300);
+// The public home-page lists (family heads, today's birthdays): generous, since many phones share one carrier IP, but
+// enough to stop a script hammering the birthday query (security finding 9, December 2026).
+export const homeListLimiter = limiter(15 * 60 * 1000, 300);
 // Logged-in members' feedback lands in the admin queue; this stops one account flooding it.
 export const feedbackLimiter = limiter(15 * 60 * 1000, 10);

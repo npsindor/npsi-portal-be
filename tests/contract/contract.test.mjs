@@ -383,7 +383,8 @@ describe("me", () => {
   test("family: returns own family, members and student", async () => {
     const res = await api("myFamily", [], { token: TOKENS.member });
     assert.equal(res.status, 200);
-    assert.deepEqual(keys(res.body), ["family", "members", "student"]);
+    assert.deepEqual(keys(res.body), ["canManageMembers", "family", "members", "myMemberId", "student"]);
+    assert.deepEqual([res.body.canManageMembers, res.body.myMemberId], [true, IDS.member1], "the head's login (the family's registered email)");
     assert.equal(res.body.family.familyId, FAMILY1);
     assertRecord(res.body.family);
     assert.deepEqual(
@@ -394,7 +395,7 @@ describe("me", () => {
   });
   test("family: nulls for a user without a family", async () => {
     const res = await api("myFamily", [], { token: TOKENS.noFamily });
-    assert.deepEqual(res.body, { family: null, members: [], student: null });
+    assert.deepEqual(res.body, { family: null, members: [], student: null, canManageMembers: false, myMemberId: null });
   });
   test("feedback: 401 without a token", async () => {
     assertError(await api("myFeedback"), 401, "Authentication required.");
@@ -414,14 +415,25 @@ describe("public lookups", () => {
   test("verify family: 401 without a login", async () => {
     assertError(await api("verifyFamily", [FAMILY1]), 401, "Authentication required.");
   });
-  test("verify family: 200 with limited columns", async () => {
+  test("3: lookup by family id: approved members only, just the name to confirm (ids are sequential)", async () => {
     const res = await api("verifyFamily", [FAMILY1], { token: TOKENS.member });
     assert.equal(res.status, 200);
-    // Public and enumerable by sequential id: no member list, contacts or address; the head's name is masked.
     assert.deepEqual(keys(res.body), ["family"]);
     assert.deepEqual(keys(res.body.family), ["familyId", "familyName", "headName", "memberCount", "registrationDate", "status"]);
-    assert.equal(res.body.family.memberCount, 1);
+    assert.deepEqual([res.body.family.memberCount, res.body.family.registrationDate], [null, null]);
     assert.match(res.body.family.headName ?? "", /^\S\**( \S\**)*$/);
+    assertError(await api("verifyFamily", [FAMILY1], { token: TOKENS.noFamily }), 403, "Only approved members can look up a family by its ID.");
+  });
+  test("3: the membership card's QR code checks a random token, publicly; a family id there finds nothing", async () => {
+    const mine = await api("myFamily", [], { token: TOKENS.member });
+    const token = mine.body.family.verifyToken;
+    assert.match(token ?? "", /^[A-Za-z0-9-]{20,64}$/, "every family has a card token");
+    const res = await api("verifyCard", [token]);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.deepEqual(keys(res.body.family), ["familyId", "familyName", "headName", "memberCount", "registrationDate", "status"]);
+    assert.deepEqual([res.body.family.familyId, res.body.family.memberCount], [FAMILY1, 1]);
+    assert.match(res.body.family.headName ?? "", /^\S\**( \S\**)*$/);
+    assertError(await api("verifyCard", [FAMILY1]), 404, "No family found for this card.");
   });
   test("verify family: 404 for an unknown id", async () => {
     assertError(await api("verifyFamily", ["NPSI-FAM-999999"], { token: TOKENS.member }), 404, "No family found for this ID.");
@@ -452,15 +464,21 @@ describe("public lookups", () => {
     assert.equal(res.body.membersData, undefined);
     assert.equal(res.body.mobile, undefined);
   });
+  test("5: mobile / email availability are for admins only (anyone else could learn who is a member)", async () => {
+    assertError(await api("checkMobile", ["?mobile=9300000001"]), 401, "Authentication required.");
+    assertError(await api("checkEmail", ["?email=MEMBER@test.local"], { token: TOKENS.member }), 403, "Admin access required.");
+  });
   test("mobile availability", async () => {
-    assert.deepEqual((await api("checkMobile", ["?mobile=%2B91%2093000%2000001"])).body, { taken: true });
-    assert.deepEqual((await api("checkMobile", ["?mobile=9999999999"])).body, { taken: false });
-    assert.deepEqual((await api("checkMobile")).body, { taken: false });
+    const admin = { token: TOKENS.admin };
+    assert.deepEqual((await api("checkMobile", ["?mobile=%2B91%2093000%2000001"], admin)).body, { taken: true });
+    assert.deepEqual((await api("checkMobile", ["?mobile=9999999999"], admin)).body, { taken: false });
+    assert.deepEqual((await api("checkMobile", [], admin)).body, { taken: false });
   });
   test("email availability", async () => {
-    assert.deepEqual((await api("checkEmail", ["?email=MEMBER@test.local"])).body, { taken: true });
-    assert.deepEqual((await api("checkEmail", ["?email=free@test.local"])).body, { taken: false });
-    assert.deepEqual((await api("checkEmail")).body, { taken: false });
+    const admin = { token: TOKENS.admin };
+    assert.deepEqual((await api("checkEmail", ["?email=MEMBER@test.local"], admin)).body, { taken: true });
+    assert.deepEqual((await api("checkEmail", ["?email=free@test.local"], admin)).body, { taken: false });
+    assert.deepEqual((await api("checkEmail", [], admin)).body, { taken: false });
   });
 });
 
@@ -1069,8 +1087,8 @@ describe("duplicate contact rules", () => {
     await query("INSERT INTO students (id, student_id, student_name, mobile, email) VALUES ('dup-stu', 'DUP-STU', 'S', '9655555555', 'student2@test.local')");
     await backfillContactDigits();
   });
-  const mobile = async (value) => (await api("checkMobile", [`?mobile=${encodeURIComponent(value)}`])).body.taken;
-  const email = async (value) => (await api("checkEmail", [`?email=${encodeURIComponent(value)}`])).body.taken;
+  const mobile = async (value) => (await api("checkMobile", [`?mobile=${encodeURIComponent(value)}`], { token: TOKENS.admin })).body.taken;
+  const email = async (value) => (await api("checkEmail", [`?email=${encodeURIComponent(value)}`], { token: TOKENS.admin })).body.taken;
 
   test("rejected applications release their mobile and email; a NULL status still holds them", async () => {
     assert.equal(await mobile("9611111111"), false);
@@ -1249,7 +1267,11 @@ describe("email checks ignore case; students are recognised by their login email
       email: " NoFamily@Test.Local ",
     });
     assert.equal(other.status, 201, JSON.stringify(other.body));
-    assert.deepEqual([other.body.email, other.body.status], ["nofamily@test.local", "ACTIVE"], "stored lower-case; that login joins the family");
+    assert.deepEqual(
+      [other.body.email, other.body.status, other.body.linkPending],
+      ["nofamily@test.local", "ACTIVE", true],
+      "stored lower-case; that login only joins if it accepts",
+    );
     assert.equal((await api("remove", ["FamilyMember", other.body.id], { token: TOKENS.member })).status, 204);
   });
   test("an active student whose record has no user id is a registered member through their login email (room hunting, Sehat Saathi)", async () => {
@@ -1996,7 +2018,7 @@ describe("member details: marital status (family form, add member) and education
       await query("DELETE FROM student_applications WHERE id = 'sa-contract-1'");
     }
   });
-  test("a member with the email of someone else's login is ACTIVE at once", async () => {
+  test("a member with the email of someone else's login is ACTIVE at once, but links no login until that person accepts", async () => {
     const res = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Other Login",
@@ -2004,7 +2026,8 @@ describe("member details: marital status (family form, add member) and education
       email: "nofamily@test.local",
     });
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal(res.body.status, "ACTIVE");
+    assert.deepEqual([res.body.status, res.body.linkPending], ["ACTIVE", true]);
+    assert.equal((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "not linked before accepting");
     assert.equal((await api("remove", ["FamilyMember", res.body.id], { token: TOKENS.member })).status, 204);
   });
   test("a member's school / college and company name are saved, edited by the head and shown back", async () => {
@@ -2091,26 +2114,79 @@ describe("security findings (final5 report)", () => {
     // Back to the seeded address for the other suites.
     await query("UPDATE users SET email = 'nofamily@test.local' WHERE id = ?", [IDS.noFamilyUser]);
   });
-  test("a member carrying someone's verified login mobile is ACTIVE at once, and that login then sees the family", async () => {
-    const outside = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
-      familyId: FAMILY1,
-      name: "Outside Mobile",
-      relationship: "Brother",
-      mobile: "9100000007",
-    });
+  test("1: a member with someone's verified login mobile waits for that person; they accept or decline in their own portal", async () => {
+    const add = (name) =>
+      api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name, relationship: "Brother", mobile: "9100000007" });
+    const outside = await add("Outside Mobile");
     assert.equal(outside.status, 201, JSON.stringify(outside.body));
-    assert.equal(outside.body.status, "ACTIVE", "the no-family user's login mobile");
-    const mine = await api("myFamily", [], { token: TOKENS.noFamily });
-    assert.equal(mine.body.family?.familyId, FAMILY1, "the no-family login now belongs to this family");
+    assert.deepEqual([outside.body.status, outside.body.linkPending], ["ACTIVE", true], "the no-family user's login mobile");
+    assert.equal((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "not pulled into the family");
+    // A pending contact blocks nobody: the family-registration duplicate check ignores it.
+    const [pendingRows] = await query("SELECT COUNT(*) AS n FROM family_members WHERE mobile_digits = '9100000007' AND link_pending = 0");
+    assert.equal(Number(pendingRows.n), 0);
+    const invitations = await api("myFamilyInvitations", [], { token: TOKENS.noFamily });
+    assert.equal(invitations.status, 200, JSON.stringify(invitations.body));
+    assert.deepEqual(
+      invitations.body.map((row) => [row.memberId, row.familyId, row.memberName]),
+      [[outside.body.id, FAMILY1, "Outside Mobile"]],
+    );
+    assert.deepEqual((await api("myFamilyInvitations", [], { token: TOKENS.member })).body, [], "nobody else sees it");
+    assertError(await api("acceptFamilyInvitation", [outside.body.id], { token: TOKENS.member }), 404, "No family invitation found for your account.");
+    const accepted = await api("acceptFamilyInvitation", [outside.body.id], { token: TOKENS.noFamily });
+    assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+    assert.equal(accepted.body.family?.familyId, FAMILY1, "accepted: the login now belongs to this family");
+    assert.deepEqual((await api("myFamilyInvitations", [], { token: TOKENS.noFamily })).body, []);
+    // 2: a member who isn't the head edits only their own record; adding, editing others and removing stay with the head.
+    assert.deepEqual([accepted.body.canManageMembers, accepted.body.myMemberId], [false, outside.body.id]);
+    assert.equal((await api("myFamily", [], { token: TOKENS.member })).body.canManageMembers, true, "the head");
+    const headOnly = "Only the head of the family can add, edit or remove members. You can edit your own details.";
+    assertError(
+      await api("create", ["FamilyMember"], { token: TOKENS.noFamily }).send({ familyId: FAMILY1, name: "By Member", relationship: "Son" }),
+      403,
+      headOnly,
+    );
+    const own = await api("update", ["FamilyMember", outside.body.id], { token: TOKENS.noFamily }).send({ name: "Outside Renamed" });
+    assert.deepEqual([own.status, own.body.name], [200, "Outside Renamed"], JSON.stringify(own.body));
+    assertError(
+      await api("update", ["FamilyMember", outside.body.id], { token: TOKENS.noFamily }).send({ relationship: "Head" }),
+      403,
+      "A family has one head. Ask an administrator if the head needs to change.",
+    );
+    const sibling = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Sibling", relationship: "Daughter" });
+    assertError(await api("update", ["FamilyMember", sibling.body.id], { token: TOKENS.noFamily }).send({ name: "Not Mine" }), 403, headOnly);
+    assertError(await api("remove", ["FamilyMember", sibling.body.id], { token: TOKENS.noFamily }), 403, headOnly);
+    assert.equal((await api("remove", ["FamilyMember", sibling.body.id], { token: TOKENS.member })).status, 204);
+    assert.equal((await api("remove", ["FamilyMember", outside.body.id], { token: TOKENS.member })).status, 204);
+    assert.equal((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "removed again: no family");
+    // Declining ("this isn't me") takes the number off the member; the member stays.
+    const again = await add("Wrong Number");
+    assert.equal((await api("declineFamilyInvitation", [again.body.id], { token: TOKENS.noFamily })).status, 204);
+    const [row] = await query("SELECT mobile, mobile_digits, link_pending, status FROM family_members WHERE id = ?", [again.body.id]);
+    assert.deepEqual([row.mobile, row.mobile_digits, Number(row.link_pending), row.status], [null, null, 0, "ACTIVE"]);
     const child = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
       familyId: FAMILY1,
       name: "Own Mobile Kid",
       relationship: "Son",
       mobile: "9100000002",
     });
-    assert.equal(child.body.status, "ACTIVE", "the head's own mobile on a child is fine");
-    for (const id of [outside.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
-    assert.deepEqual((await api("myFamily", [], { token: TOKENS.noFamily })).body.family, null, "removed again: no family");
+    assert.deepEqual([child.body.status, child.body.linkPending], ["ACTIVE", false], "the head's own mobile on a child links at once");
+    for (const id of [again.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
+  });
+  test("4: the head shows or hides the family on the home page (on by default); nobody else can", async () => {
+    const heads = async () => (await call("GET", "/api/v1/home-members/family-heads")).body.map((row) => row.name);
+    assert.ok((await heads()).includes("Member Head"), "shown by default");
+    const off = await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: false });
+    assert.deepEqual([off.status, off.body], [200, { showOnHome: false }], JSON.stringify(off.body));
+    assert.ok(!(await heads()).includes("Member Head"), "hidden by the head");
+    assert.equal((await api("myFamily", [], { token: TOKENS.member })).body.family.showOnHome, false);
+    assertError(await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: "no" }), 400, "showOnHome must be true or false.");
+    assertError(
+      await api("myHomeVisibility", [], { token: TOKENS.noFamily }).send({ showOnHome: true }),
+      403,
+      "Only the head of the family can change whether the family is shown on the home page.",
+    );
+    assert.equal((await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: true })).body.showOnHome, true);
+    assert.ok((await heads()).includes("Member Head"));
   });
   test("30: removing a member closes its open transfer request", async () => {
     const kid = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Transfer Kid", relationship: "Son" });

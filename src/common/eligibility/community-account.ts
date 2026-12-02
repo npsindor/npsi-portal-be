@@ -1,6 +1,6 @@
 import type { Db } from "../../database/prisma.service.js";
 import type { UserRow } from "../session/session.service.js";
-import { LOGIN_USER_STATUSES, verifiedPhone } from "./login-account.js";
+import { LINKED_MEMBER, LOGIN_USER_STATUSES, verifiedPhone } from "./login-account.js";
 
 // Who a logged-in user is in the community, from the registration records (never from what the client sends):
 // the owner/member of an ACTIVE family, an ACTIVE registered student, or neither. Services decide which kinds may
@@ -14,7 +14,6 @@ export interface CommunityAccount {
   mobiles: string[]; // the account's registered mobile numbers (10 digits)
 }
 
-const ACTIVE_MEMBER = ["ACTIVE", "Active", "APPROVED"];
 const digits = (value: string | null | undefined): string =>
   String(value || "")
     .replace(/\D/g, "")
@@ -46,7 +45,7 @@ export async function communityAccount(db: Db, user: UserRow | null): Promise<Co
     (emails.length || phone) && user.role !== "admin"
       ? await db.familyMember.findFirst({
           where: {
-            status: { in: ACTIVE_MEMBER },
+            ...LINKED_MEMBER,
             family: { status: "ACTIVE" },
             OR: [...(emails.length ? [{ email: { in: emails } }] : []), ...(phone ? [{ mobileDigits: phone }] : [])],
           },
