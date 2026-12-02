@@ -10,10 +10,10 @@ test("the email carries the logo, the member's name, the admin's paragraphs, and
   const { subject, html, text } = renderGreetingEmail(
     { ...DEFAULT_GREETING, emailBody: "Dear {name},\n\nLine one\nline two <script>x</script>" },
     "Krishna <b>Patidar</b>",
-    "https://npsindore.org/icon-512.png",
+    "https://npsindore.org/assets/logo-BlIkw541.png",
   );
   assert.match(subject, /Krishna <b>Patidar<\/b>/, "the subject is plain text (mail clients don't render it)");
-  assert.ok(html.includes('src="https://npsindore.org/icon-512.png"'));
+  assert.ok(html.includes('src="https://npsindore.org/assets/logo-BlIkw541.png"'));
   assert.ok(html.includes("Happy Birthday, Krishna &lt;b&gt;Patidar&lt;/b&gt;!"));
   assert.ok(html.includes("Line one<br/>line two &lt;script&gt;x&lt;/script&gt;"));
   assert.ok(!html.includes("<script>"));

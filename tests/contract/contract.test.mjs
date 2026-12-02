@@ -1458,7 +1458,7 @@ describe("birthday greetings: the Sangathan's email and SMS, texts edited by the
     const preview = (await api("greetingPreview", [], { token: TOKENS.admin }).send({ ...texts, name: "Neha <b>Patidar</b>" })).body;
     assert.equal(preview.subject, "Happy Birthday Neha <b>Patidar</b>!");
     assert.ok(preview.html.includes("Dear Neha"));
-    assert.ok(preview.html.includes("icon-512.png"), "the Sangathan's logo");
+    assert.ok(preview.html.includes("https://npsindore.org/assets/logo-BlIkw541.png"), "the Sangathan's logo");
     assert.ok(!preview.html.includes("<b>Patidar"), "names are escaped in the email");
     assert.equal(preview.sms, "Happy Birthday Neha <b>Patidar</b>");
     const testMail = (await api("greetingTest", [], { token: TOKENS.admin }).send(texts)).body;

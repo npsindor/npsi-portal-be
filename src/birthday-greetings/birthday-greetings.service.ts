@@ -13,6 +13,9 @@ import type { GreetingSettingsDto, PreviewDto } from "./dto/birthday-greetings.d
 export type Channel = "EMAIL" | "SMS";
 const HIDDEN_MEMBER = ["INACTIVE", "Inactive", "REJECTED"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The Sangathan's logo in the greeting email, from the live website (mail clients load images from the open web, so
+// it is always the live address, whichever server sends). If the logo file on the website changes, update this.
+export const SANGATHAN_LOGO_URL = "https://npsindore.org/assets/logo-BlIkw541.png";
 const MAX_ATTEMPTS = 3;
 const RETRY_AFTER_MS = 30 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
@@ -70,7 +73,7 @@ export class BirthdayGreetingsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private get logoUrl(): string {
-    return `${this.config.frontendUrl.replace(/\/$/, "")}/icon-512.png`;
+    return SANGATHAN_LOGO_URL;
   }
 
   async settings() {

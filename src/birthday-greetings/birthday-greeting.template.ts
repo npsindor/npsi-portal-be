@@ -58,7 +58,7 @@ export const renderGreetingEmail = (texts: GreetingTexts, name: string, logoUrl:
 <div style="background:#F7F3EA;padding:28px 12px;font-family:Arial,Helvetica,sans-serif;">
   <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #E6C86E;">
     <div style="background:#102A43;padding:22px 20px 18px;text-align:center;">
-      <img src="${esc(logoUrl)}" width="96" height="96" alt="${esc(SANGATHAN)}" style="display:block;margin:0 auto 10px;width:96px;height:96px;border-radius:12px;border:2px solid #D4AF37;" />
+      <img src="${esc(logoUrl)}" width="120" alt="${esc(SANGATHAN)}" style="display:block;margin:0 auto 10px;width:120px;max-width:40%;height:auto;border-radius:10px;" />
       <div style="color:#D4AF37;font-size:19px;font-weight:bold;">${esc(SANGATHAN)}</div>
       <div style="color:#E6C86E;font-size:12px;margin-top:4px;">${esc(TAGLINE)}</div>
     </div>
