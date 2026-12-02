@@ -210,6 +210,8 @@ model FamilyMember {
 
   coreTeam                CoreTeamMember?
   eventMemberApplications EventMemberApplication[]
+  birthdayWishesReceived  BirthdayWish[]          @relation("BirthdayWishRecipient")
+  birthdayWishesSent      BirthdayWish[]          @relation("BirthdayWishSender")
 
   @@index([familyId], map: "family_members_family_idx")
   @@index([email], map: "family_members_email_idx")
@@ -1609,4 +1611,39 @@ model AuditLog {
   @@index([resource, createdAt])
   @@index([actorUserId])
   @@map("audit_logs")
+}
+
+/// A birthday wish sent from the home page "Today Birthday" card to one family member (by member id, never by name).
+/// Sent by a logged-in account (sender_user_id; sender_member_id / sender_family_id when the account is a family
+/// member) or by a public visitor (only the name they typed; their IP address is kept for spam checks and shown to the
+/// super admin only). The family sees VISIBLE wishes in Birthday Wishes; the super admin hides (HIDDEN) or deletes
+/// abusive ones. user ids are plain columns (no FK to the legacy users table), as in rental_listings.
+model BirthdayWish {
+  id                String        @id @db.VarChar(64)
+  recipientMemberId String        @map("recipient_member_id") @db.VarChar(64)
+  recipientFamilyId String        @map("recipient_family_id") @db.VarChar(64)
+  /// The India date of the birthday this wish is for (YYYY-MM-DD), so wishes from different years stay apart.
+  birthdayDate      DateTime      @map("birthday_date") @db.Date
+  senderType        String        @map("sender_type") @db.VarChar(16)
+  senderName        String        @map("sender_name") @db.VarChar(120)
+  senderUserId      String?       @map("sender_user_id") @db.VarChar(64)
+  senderMemberId    String?       @map("sender_member_id") @db.VarChar(64)
+  senderFamilyId    String?       @map("sender_family_id") @db.VarChar(64)
+  message           String        @db.Text
+  ipAddress         String?       @map("ip_address") @db.VarChar(45)
+  /// Set by the browser for one press of "Submit Wish": a repeated click or retry returns the same wish.
+  clientRequestId   String        @unique(map: "birthday_wishes_client_request_key") @map("client_request_id") @db.VarChar(64)
+  moderationStatus  String        @default("VISIBLE") @map("moderation_status") @db.VarChar(16)
+  moderatedById     String?       @map("moderated_by_id") @db.VarChar(64)
+  moderatedAt       DateTime?     @map("moderated_at") @db.DateTime(0)
+  moderationNote    String?       @map("moderation_note") @db.VarChar(500)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+  recipient         FamilyMember  @relation("BirthdayWishRecipient", fields: [recipientMemberId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "birthday_wishes_recipient_fkey")
+  senderMember      FamilyMember? @relation("BirthdayWishSender", fields: [senderMemberId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "birthday_wishes_sender_member_fkey")
+
+  @@index([recipientMemberId, moderationStatus, createdAt], map: "birthday_wishes_recipient_idx")
+  @@index([recipientFamilyId, createdAt], map: "birthday_wishes_family_idx")
+  @@index([createdAt], map: "birthday_wishes_created_idx")
+  @@map("birthday_wishes")
 }

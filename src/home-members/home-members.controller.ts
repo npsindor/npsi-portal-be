@@ -25,7 +25,7 @@ export class HomeMembersController {
   }
 }
 
-@Module({ controllers: [HomeMembersController], providers: [HomeMembersService] })
+@Module({ controllers: [HomeMembersController], providers: [HomeMembersService], exports: [HomeMembersService] })
 export class HomeMembersModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer

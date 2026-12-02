@@ -35,3 +35,5 @@ export const searchLimiter = limiter(15 * 60 * 1000, 300);
 export const homeListLimiter = limiter(15 * 60 * 1000, 300);
 // Logged-in members' feedback lands in the admin queue; this stops one account flooding it.
 export const feedbackLimiter = limiter(15 * 60 * 1000, 10);
+// Birthday wishes from the home page (public or logged in): a few wishes for several people, not a flood.
+export const birthdayWishLimiter = limiter(15 * 60 * 1000, 20);
