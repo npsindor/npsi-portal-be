@@ -108,7 +108,8 @@ export class FamilyMembersService {
       if (!ownFamilyId && (await loginAccount(this.prisma, user)).type === "STUDENT") throw new ApiError(403, STUDENT_NO_MEMBERS);
       if (!ownFamilyId || dto.familyId !== ownFamilyId) throw new ApiError(403, "You can only add members to your own family.");
       if (!role?.head) throw new ApiError(403, HEAD_ONLY);
-      if (isHeadRelationship(dto.relationship)) throw new ApiError(403, ONE_HEAD);
+      // The head's own record may be added once (older families have none yet); never a second head.
+      if (isHeadRelationship(dto.relationship) && (await this.hasHead(ownFamilyId))) throw new ApiError(403, ONE_HEAD);
       input = { ...pick(dto, MEMBER_FIELDS), familyId: ownFamilyId } as CreateFamilyMemberDto;
       assertNoMarkup(input);
       input.photoUrl = memberPhoto(input.photoUrl);
@@ -167,8 +168,10 @@ export class FamilyMembersService {
       input.photoUrl = memberPhoto(input.photoUrl, member.photoUrl);
       if (isHeadRelationship(member.relationship) && input.relationship !== undefined && !isHeadRelationship(input.relationship))
         throw new ApiError(403, HEAD_STAYS_HEAD);
-      // Nobody makes themselves (or another member) the head: that would hand over the head's rights.
-      if (!isHeadRelationship(member.relationship) && isHeadRelationship(input.relationship)) throw new ApiError(403, ONE_HEAD);
+      // Nobody makes themselves (or another member) the head: that would hand over the head's rights. Only the head's
+      // login may mark a record as the head, and only while the family has none.
+      if (!isHeadRelationship(member.relationship) && isHeadRelationship(input.relationship) && (!role?.head || (await this.hasHead(ownFamilyId))))
+        throw new ApiError(403, ONE_HEAD);
       // Checked when the education or relationship changes (an older record keeps what it had until then).
       const relationship = input.relationship ?? member.relationship;
       const education = input.education !== undefined ? input.education : member.education;
@@ -213,6 +216,11 @@ export class FamilyMembersService {
     const family = await this.prisma.family.findFirst({ where: { familyId: member.familyId }, select: { village: true, nativePlace: true } });
     if (!family || !villageAllowed(scope, family.village, family.nativePlace)) throw new ApiError(403, OUTSIDE_VILLAGES);
     return true;
+  }
+
+  private async hasHead(familyId: string): Promise<boolean> {
+    const members = await this.prisma.familyMember.findMany({ where: { familyId }, select: { relationship: true } });
+    return members.some((member) => isHeadRelationship(member.relationship));
   }
 
   // Whether this mobile / email has to be accepted by its owner before it links a login to the family: true unless each

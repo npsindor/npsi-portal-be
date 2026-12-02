@@ -129,10 +129,16 @@ describe("FamilyMembersService", () => {
     const added = await service.create({ familyId: FAM, name: "Sibling", relationship: "Daughter" }, member());
     await rejectsWith(service.update(added.id, { name: "Not mine" }, kid), 403, HEAD_ONLY);
     await rejectsWith(service.remove(added.id, kid), 403, HEAD_ONLY);
-    // Nobody makes themselves, or anyone else, the head (that would hand over the head's rights).
+    // Nobody else makes themselves the head (that would hand over the head's rights).
     await rejectsWith(service.update("m-own", { relationship: "Head" }, kid), 403, ONE_HEAD);
-    await rejectsWith(service.update(added.id, { relationship: "Self" }, member()), 403, ONE_HEAD);
+  });
+  test("one head per family: the head's login may add the head record only while the family has none", async () => {
+    const none = build();
+    assert.equal((await none.service.create({ familyId: FAM, name: "Me", relationship: "Head" }, member())).relationship, "Head", "an older family without one");
+    const { service } = build({ members: [{ id: "m-head", familyId: FAM, relationship: "Head", status: "ACTIVE" }] });
     await rejectsWith(service.create({ familyId: FAM, name: "Second", relationship: "Head" }, member()), 403, ONE_HEAD);
+    const added = await service.create({ familyId: FAM, name: "Sibling", relationship: "Daughter" }, member());
+    await rejectsWith(service.update(added.id, { relationship: "Self" }, member()), 403, ONE_HEAD);
   });
   test("a head can't add an active member of another family (that is a transfer) or an administrator's email", async () => {
     const { service } = build({
