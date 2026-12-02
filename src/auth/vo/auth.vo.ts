@@ -11,6 +11,8 @@ export class PublicUserVo {
   @ApiProperty({ description: "The mobile number was proven with a code sent to it (WhatsApp / SMS)" }) phoneVerified: boolean;
   @ApiProperty({ example: "user", enum: ["user", "admin"], nullable: true }) role: string | null;
   @ApiProperty({ type: "string", nullable: true, description: "Profile photo URL" }) photoUrl: string | null;
+  @ApiProperty({ description: "false for an account created with a code only: Settings sets a first password without a current one" })
+  hasPassword: boolean;
 
   static from(user: UserRow): PublicUserVo {
     return {
@@ -21,6 +23,7 @@ export class PublicUserVo {
       phoneVerified: Boolean(user.phone && user.phoneVerified),
       role: user.role,
       photoUrl: user.photoUrl,
+      hasPassword: Boolean(user.passwordHash),
     };
   }
 }

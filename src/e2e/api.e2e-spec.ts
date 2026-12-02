@@ -130,6 +130,7 @@ describe("auth", () => {
       id: "u-member",
       email: "member@e2e.local",
       fullName: "Member",
+      hasPassword: true,
       phone: "9100000002",
       phoneVerified: true,
       role: "user",

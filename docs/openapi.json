@@ -15978,6 +15978,10 @@
             "type": "string",
             "nullable": true,
             "description": "Profile photo URL"
+          },
+          "hasPassword": {
+            "type": "boolean",
+            "description": "false for an account created with a code only: Settings sets a first password without a current one"
           }
         },
         "required": [
@@ -15987,7 +15991,8 @@
           "phone",
           "phoneVerified",
           "role",
-          "photoUrl"
+          "photoUrl",
+          "hasPassword"
         ]
       },
       "RegistrationVo": {
@@ -16565,6 +16570,10 @@
             "nullable": true,
             "description": "Profile photo URL"
           },
+          "hasPassword": {
+            "type": "boolean",
+            "description": "false for an account created with a code only: Settings sets a first password without a current one"
+          },
           "account": {
             "$ref": "#/components/schemas/AccountVo"
           },
@@ -16586,6 +16595,7 @@
           "phoneVerified",
           "role",
           "photoUrl",
+          "hasPassword",
           "account",
           "adminAccess"
         ]

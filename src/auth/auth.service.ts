@@ -480,8 +480,11 @@ export class AuthService {
     const { currentPassword, newPassword } = body || {};
     if (!isPassword(newPassword)) throw new ApiError(400, "New password must be at least 8 characters.");
     assertNotCommon(newPassword);
-    if (!verifyPassword(currentPassword, user.passwordHash)) throw new ApiError(401, "Current password is incorrect.");
-    if (newPassword === currentPassword) throw new ApiError(400, "The new password must be different from the current one.");
+    // An account created with a code only has no password yet: its first one needs no current password.
+    if (user.passwordHash) {
+      if (!verifyPassword(currentPassword, user.passwordHash)) throw new ApiError(401, "Current password is incorrect.");
+      if (newPassword === currentPassword) throw new ApiError(400, "The new password must be different from the current one.");
+    }
     await this.users.updatePassword(user.id, hashPassword(newPassword), currentToken ? sha256(currentToken) : undefined);
     return OK;
   }
@@ -491,7 +494,8 @@ export class AuthService {
     const email = body?.email?.trim().toLowerCase() || "";
     if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
     if (email === user.email?.trim().toLowerCase()) throw new ApiError(400, "This is already your account email.");
-    if (!verifyPassword(body?.currentPassword, user.passwordHash)) throw new ApiError(401, "Current password is incorrect.");
+    // A code-only account has no password; the code sent to the new email still proves it either way.
+    if (user.passwordHash && !verifyPassword(body?.currentPassword, user.passwordHash)) throw new ApiError(401, "Current password is incorrect.");
     const owner = await this.users.findIdByEmail(email);
     if (owner && owner.id !== user.id) throw new ApiError(409, "An account with this email already exists.");
     const code = generateOtp();

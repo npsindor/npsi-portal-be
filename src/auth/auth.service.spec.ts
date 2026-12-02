@@ -35,6 +35,7 @@ const fakeUsers = () => ({
   findByPhone: mock.fn(async (_phone: string): Promise<ReturnType<typeof user> | null> => null),
   findByMobile: mock.fn(async (_digits: string): Promise<ReturnType<typeof user> | null> => null),
   insertCodeSignup: mock.fn(async (..._args: unknown[]) => undefined),
+  setPendingEmail: mock.fn(async (..._args: unknown[]) => undefined),
   insertMobileRegistered: mock.fn(async (..._args: unknown[]) => undefined),
   resetPasswordFor: mock.fn(async (..._args: unknown[]) => undefined),
   markVerified: mock.fn(async (..._args: unknown[]) => undefined),
@@ -109,7 +110,7 @@ describe("AuthService.register", () => {
     assert.equal(phone, "9876543210");
     assert.match(hash, /^[0-9a-f]{32}:[0-9a-f]{128}$/);
     assert.deepEqual(result, {
-      user: { id, email: "new@example.com", fullName: "New", phone: "9876543210", phoneVerified: true, role: "user", photoUrl: null },
+      user: { id, email: "new@example.com", fullName: "New", phone: "9876543210", phoneVerified: true, role: "user", photoUrl: null, hasPassword: false },
       requiresOtp: true,
     });
     await flush();
@@ -225,6 +226,7 @@ describe("AuthService.login", () => {
       phoneVerified: true,
       role: "user",
       photoUrl: null,
+      hasPassword: true,
     });
     assert.equal(users.startSession.mock.calls[0].arguments[1], sha256(result.accessToken), "only the hash is stored");
     await service.login({ username: "member@example.com", password: PASSWORD });
@@ -543,7 +545,20 @@ describe("AuthService password change, me and logout", () => {
       phoneVerified: true,
       role: "user",
       photoUrl: null,
+      hasPassword: true,
     });
+  });
+  test("an account created with a code only sets its first password and adds an email without a current password", async () => {
+    const codeOnly = user({ id: "u-new", passwordHash: null, email: null });
+    assert.deepEqual(await service.changePassword(codeOnly, { newPassword: "Fresh#Pass9" }), { ok: true });
+    assert.equal(users.updatePassword.mock.callCount(), 1);
+    await rejectsWith(
+      service.changePassword(user({ passwordHash: hashPassword(PASSWORD) }), { newPassword: "Fresh#Pass9" }),
+      401,
+      "Current password is incorrect.",
+    );
+    const asked = await service.requestEmailChange(codeOnly, { email: "new.member@example.com" });
+    assert.equal(asked.ok, true, "the code to the new email still proves it");
   });
   test("logout clears the session for the given token", async () => {
     await service.logout("tok");

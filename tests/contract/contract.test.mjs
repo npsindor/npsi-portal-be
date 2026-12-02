@@ -12,7 +12,7 @@ const api = (key, args = [], opts = {}) => {
   return call(method, url, opts);
 };
 const YEAR = new Date().getFullYear();
-const PUBLIC_USER_KEYS = ["email", "fullName", "id", "phone", "phoneVerified", "photoUrl", "role"];
+const PUBLIC_USER_KEYS = ["email", "fullName", "hasPassword", "id", "phone", "phoneVerified", "photoUrl", "role"];
 const keys = (obj) => Object.keys(obj).sort();
 const assertError = (res, status, message) => {
   assert.equal(res.status, status, `expected ${status}, got ${res.status}: ${JSON.stringify(res.body)}`);
@@ -130,7 +130,16 @@ describe("auth: register", () => {
     assert.deepEqual(keys(res.body.user), PUBLIC_USER_KEYS);
     assert.deepEqual(
       { ...res.body.user, id: undefined },
-      { id: undefined, email: "new.user@test.local", fullName: "New User", phone: "9811111111", phoneVerified: false, role: "user", photoUrl: null },
+      {
+        id: undefined,
+        email: "new.user@test.local",
+        fullName: "New User",
+        phone: "9811111111",
+        phoneVerified: false,
+        role: "user",
+        photoUrl: null,
+        hasPassword: true,
+      },
     );
     const [row] = await query("SELECT is_verified, otp_hash FROM users WHERE id = ?", [res.body.user.id]);
     assert.equal(row.is_verified, 0);
@@ -239,6 +248,7 @@ describe("auth: me and logout", () => {
       id: IDS.memberUser,
       email: "member@test.local",
       fullName: "member",
+      hasPassword: true,
       phone: "9100000002",
       phoneVerified: true,
       role: "user",
