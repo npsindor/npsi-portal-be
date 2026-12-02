@@ -168,11 +168,13 @@ describe("public lookups", () => {
     assert.equal(res.body.applicationId, "NPSI-APP-2026-000001");
     assert.equal(res.body.mobile, undefined, "the public status never returns the stored form");
   });
-  test("GET /mobile-availability and /email-availability", async () => {
-    assert.deepEqual((await api("get", `${V1}/mobile-availability?mobile=9300000001`)).body, { taken: true });
-    assert.deepEqual((await api("get", `${V1}/mobile-availability`)).body, { taken: false });
-    assert.deepEqual((await api("get", `${V1}/email-availability?email=MEMBER@e2e.local`)).body, { taken: true });
-    assert.deepEqual((await api("get", `${V1}/email-availability?email=free@e2e.local`)).body, { taken: false });
+  test("GET /mobile-availability and /email-availability (admins only)", async () => {
+    assert.equal((await api("get", `${V1}/mobile-availability?mobile=9300000001`)).status, 401);
+    assert.equal((await api("get", `${V1}/email-availability?email=MEMBER@e2e.local`, TOKENS.member)).status, 403);
+    assert.deepEqual((await api("get", `${V1}/mobile-availability?mobile=9300000001`, TOKENS.admin)).body, { taken: true });
+    assert.deepEqual((await api("get", `${V1}/mobile-availability`, TOKENS.admin)).body, { taken: false });
+    assert.deepEqual((await api("get", `${V1}/email-availability?email=MEMBER@e2e.local`, TOKENS.admin)).body, { taken: true });
+    assert.deepEqual((await api("get", `${V1}/email-availability?email=free@e2e.local`, TOKENS.admin)).body, { taken: false });
   });
   test("GET /stats", async () => {
     assert.deepEqual((await api("get", `${V1}/stats`)).body, { families: 1, members: 1, students: 0, sagunProfiles: 0 });

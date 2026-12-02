@@ -13,7 +13,7 @@ import {
 } from "@nestjs/swagger";
 import { CurrentUser } from "../common/decorators/current-user.decorator.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
-import { UserGuard } from "../common/guards/auth.guards.js";
+import { AdminGuard, UserGuard } from "../common/guards/auth.guards.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { ApplicationStatusQueryDto, CardTokenParamDto, EmailQueryDto, FamilyIdParamDto, MobileQueryDto } from "./dto/lookups.dto.js";
 import { LOOKUP_ROUTES as R } from "./lookups.routes.js";
@@ -58,8 +58,14 @@ export class LookupsController {
     return this.lookups.applicationStatus(query);
   }
 
+  // Admins only: the registration flow checks duplicates on the server when the form is sent, so the portal never needs
+  // these; public, they told anyone whether a number or email is a member's (security finding 5, December 2026).
   @Get(R.mobileAvailability)
-  @ApiOperation({ summary: "Whether a mobile number is already registered anywhere on the portal" })
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Whether a mobile number is already registered anywhere on the portal (admins)" })
+  @ApiUnauthorizedResponse({ type: ErrorVo })
+  @ApiForbiddenResponse({ type: ErrorVo })
   @ApiOkResponse({ type: AvailabilityVo })
   @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
   @ApiInternalServerErrorResponse({ type: ErrorVo, description: "Unexpected server or database error" })
@@ -68,7 +74,11 @@ export class LookupsController {
   }
 
   @Get(R.emailAvailability)
-  @ApiOperation({ summary: "Whether an email is already registered anywhere on the portal" })
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Whether an email is already registered anywhere on the portal (admins)" })
+  @ApiUnauthorizedResponse({ type: ErrorVo })
+  @ApiForbiddenResponse({ type: ErrorVo })
   @ApiOkResponse({ type: AvailabilityVo })
   @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
   @ApiInternalServerErrorResponse({ type: ErrorVo, description: "Unexpected server or database error" })

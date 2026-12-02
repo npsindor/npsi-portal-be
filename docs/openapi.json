@@ -2028,6 +2028,26 @@
               }
             }
           },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded"
           },
@@ -2042,7 +2062,12 @@
             }
           }
         },
-        "summary": "Whether a mobile number is already registered anywhere on the portal",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether a mobile number is already registered anywhere on the portal (admins)",
         "tags": [
           "public lookups"
         ]
@@ -2074,6 +2099,26 @@
               }
             }
           },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limit exceeded"
           },
@@ -2088,7 +2133,12 @@
             }
           }
         },
-        "summary": "Whether an email is already registered anywhere on the portal",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether an email is already registered anywhere on the portal (admins)",
         "tags": [
           "public lookups"
         ]

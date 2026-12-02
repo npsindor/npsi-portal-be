@@ -464,15 +464,21 @@ describe("public lookups", () => {
     assert.equal(res.body.membersData, undefined);
     assert.equal(res.body.mobile, undefined);
   });
+  test("5: mobile / email availability are for admins only (anyone else could learn who is a member)", async () => {
+    assertError(await api("checkMobile", ["?mobile=9300000001"]), 401, "Authentication required.");
+    assertError(await api("checkEmail", ["?email=MEMBER@test.local"], { token: TOKENS.member }), 403, "Admin access required.");
+  });
   test("mobile availability", async () => {
-    assert.deepEqual((await api("checkMobile", ["?mobile=%2B91%2093000%2000001"])).body, { taken: true });
-    assert.deepEqual((await api("checkMobile", ["?mobile=9999999999"])).body, { taken: false });
-    assert.deepEqual((await api("checkMobile")).body, { taken: false });
+    const admin = { token: TOKENS.admin };
+    assert.deepEqual((await api("checkMobile", ["?mobile=%2B91%2093000%2000001"], admin)).body, { taken: true });
+    assert.deepEqual((await api("checkMobile", ["?mobile=9999999999"], admin)).body, { taken: false });
+    assert.deepEqual((await api("checkMobile", [], admin)).body, { taken: false });
   });
   test("email availability", async () => {
-    assert.deepEqual((await api("checkEmail", ["?email=MEMBER@test.local"])).body, { taken: true });
-    assert.deepEqual((await api("checkEmail", ["?email=free@test.local"])).body, { taken: false });
-    assert.deepEqual((await api("checkEmail")).body, { taken: false });
+    const admin = { token: TOKENS.admin };
+    assert.deepEqual((await api("checkEmail", ["?email=MEMBER@test.local"], admin)).body, { taken: true });
+    assert.deepEqual((await api("checkEmail", ["?email=free@test.local"], admin)).body, { taken: false });
+    assert.deepEqual((await api("checkEmail", [], admin)).body, { taken: false });
   });
 });
 
@@ -1081,8 +1087,8 @@ describe("duplicate contact rules", () => {
     await query("INSERT INTO students (id, student_id, student_name, mobile, email) VALUES ('dup-stu', 'DUP-STU', 'S', '9655555555', 'student2@test.local')");
     await backfillContactDigits();
   });
-  const mobile = async (value) => (await api("checkMobile", [`?mobile=${encodeURIComponent(value)}`])).body.taken;
-  const email = async (value) => (await api("checkEmail", [`?email=${encodeURIComponent(value)}`])).body.taken;
+  const mobile = async (value) => (await api("checkMobile", [`?mobile=${encodeURIComponent(value)}`], { token: TOKENS.admin })).body.taken;
+  const email = async (value) => (await api("checkEmail", [`?email=${encodeURIComponent(value)}`], { token: TOKENS.admin })).body.taken;
 
   test("rejected applications release their mobile and email; a NULL status still holds them", async () => {
     assert.equal(await mobile("9611111111"), false);
