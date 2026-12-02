@@ -2166,6 +2166,22 @@ describe("security findings (final5 report)", () => {
     assert.deepEqual([child.body.status, child.body.linkPending], ["ACTIVE", false], "the head's own mobile on a child links at once");
     for (const id of [again.body.id, child.body.id]) assert.equal((await api("remove", ["FamilyMember", id], { token: TOKENS.member })).status, 204);
   });
+  test("4: the head shows or hides the family on the home page (on by default); nobody else can", async () => {
+    const heads = async () => (await call("GET", "/api/v1/home-members/family-heads")).body.map((row) => row.name);
+    assert.ok((await heads()).includes("Member Head"), "shown by default");
+    const off = await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: false });
+    assert.deepEqual([off.status, off.body], [200, { showOnHome: false }], JSON.stringify(off.body));
+    assert.ok(!(await heads()).includes("Member Head"), "hidden by the head");
+    assert.equal((await api("myFamily", [], { token: TOKENS.member })).body.family.showOnHome, false);
+    assertError(await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: "no" }), 400, "showOnHome must be true or false.");
+    assertError(
+      await api("myHomeVisibility", [], { token: TOKENS.noFamily }).send({ showOnHome: true }),
+      403,
+      "Only the head of the family can change whether the family is shown on the home page.",
+    );
+    assert.equal((await api("myHomeVisibility", [], { token: TOKENS.member }).send({ showOnHome: true })).body.showOnHome, true);
+    assert.ok((await heads()).includes("Member Head"));
+  });
   test("30: removing a member closes its open transfer request", async () => {
     const kid = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Transfer Kid", relationship: "Son" });
     const request = await api("create", ["TransferRequest"], { token: TOKENS.member }).send({

@@ -10361,6 +10361,73 @@
         ]
       }
     },
+    "/api/v1/me/home-visibility": {
+      "put": {
+        "operationId": "MeController_setHomeVisibility",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyHomeVisibilityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyHomeVisibilityVo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "showOnHome missing or not true / false",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the head's login",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The head shows or hides the family on the home page (family heads, birthday wishes); on by default",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/api/v1/uploads": {
       "post": {
         "description": "Without a login the multipart body must also carry `recaptchaToken`. Photo metadata (EXIF) is removed.",
@@ -20932,6 +20999,29 @@
           "familyName",
           "headName",
           "village"
+        ]
+      },
+      "MyHomeVisibilityDto": {
+        "type": "object",
+        "properties": {
+          "showOnHome": {
+            "type": "boolean",
+            "description": "true shows the family on the home page (the head in the family heads, members' birthday wishes)"
+          }
+        },
+        "required": [
+          "showOnHome"
+        ]
+      },
+      "MyHomeVisibilityVo": {
+        "type": "object",
+        "properties": {
+          "showOnHome": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "showOnHome"
         ]
       },
       "UploadFileDto": {

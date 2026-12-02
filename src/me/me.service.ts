@@ -9,7 +9,9 @@ import { type FeedbackVo, toFeedbackVo } from "../feedback/vo/feedback.vo.js";
 import { MembershipRepository } from "../membership/membership.repository.js";
 import { toStudentVo } from "../students/vo/students.vo.js";
 import { MeRepository } from "./me.repository.js";
-import type { FamilyInvitationVo, MyFamilyVo, MyOpenTransferRequestVo } from "./vo/me.vo.js";
+import type { FamilyInvitationVo, MyFamilyVo, MyHomeVisibilityVo, MyOpenTransferRequestVo } from "./vo/me.vo.js";
+
+export const HOME_HEAD_ONLY = "Only the head of the family can change whether the family is shown on the home page.";
 
 export const NO_INVITATION = "No family invitation found for your account.";
 export const ALREADY_IN_OTHER_FAMILY = "Your account already belongs to another family. To move into this family, send a transfer request instead.";
@@ -102,5 +104,12 @@ export class MeService {
     const clearMobile = Boolean(mobile && invitation.mobileDigits === mobile);
     const otherLeft = Boolean((invitation.email && !clearEmail) || (invitation.mobileDigits && !clearMobile));
     await this.repo.declineInvitation(invitation.id, clearEmail, clearMobile, otherLeft);
+  }
+
+  // The head decides whether the family appears on the home page (family heads, birthday wishes); on by default.
+  async setHomeVisibility(user: UserRow, showOnHome: boolean): Promise<MyHomeVisibilityVo> {
+    const role = await this.membership.familyRole(user);
+    if (!role?.head) throw new ApiError(403, HOME_HEAD_ONLY);
+    return this.repo.setShowOnHome(role.familyId, showOnHome);
   }
 }

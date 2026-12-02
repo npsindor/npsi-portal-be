@@ -85,6 +85,10 @@ export class MeRepository {
     return this.prisma.family.update({ where: { id: family.id }, data: { verifyToken: randomUUID() } });
   }
 
+  setShowOnHome(familyId: string, showOnHome: boolean): Promise<{ showOnHome: boolean }> {
+    return this.prisma.family.update({ where: { familyId }, data: { showOnHome }, select: { showOnHome: true } });
+  }
+
   familyByFamilyId(familyId: string): Promise<Family | null> {
     return this.prisma.family.findFirst({ where: { familyId } });
   }

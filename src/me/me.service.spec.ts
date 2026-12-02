@@ -6,7 +6,7 @@ import { fakeMembership } from "../testing/fake-repo.js";
 import { as, rejectsWith, user } from "../testing/fakes.js";
 import { eventRegistrationRow, familyMemberRow, familyRow, feedbackRow, studentRow } from "../testing/rows.js";
 import type { MeRepository } from "./me.repository.js";
-import { ADMIN_NO_FAMILY, ALREADY_IN_OTHER_FAMILY, MeService, NO_INVITATION } from "./me.service.js";
+import { ADMIN_NO_FAMILY, ALREADY_IN_OTHER_FAMILY, HOME_HEAD_ONLY, MeService, NO_INVITATION } from "./me.service.js";
 
 const fakeRepo = (activeFamily = true) => ({
   activeFamilyOwnedBy: mock.fn(async (): Promise<Family | null> => null),
@@ -124,5 +124,16 @@ describe("MeService family invitations", () => {
     await service(repo).declineFamilyInvitation(user(), "m-10");
     assert.deepEqual(repo.declineInvitation.mock.calls[1].arguments, ["m-10", true, false, true], "the other mobile still waits for its owner");
     await rejectsWith(service(repo).declineFamilyInvitation(user(), "m-x"), 404, NO_INVITATION);
+  });
+});
+
+describe("MeService.setHomeVisibility", () => {
+  test("the head's login switches the family's home-page visibility; anyone else is refused", async () => {
+    const repo = { ...fakeRepo(), setShowOnHome: mock.fn(async (_familyId: string, showOnHome: boolean) => ({ showOnHome })) };
+    const service = new MeService(as<MeRepository>(repo), as<MembershipRepository>(fakeMembership()));
+    assert.deepEqual(await service.setHomeVisibility(user({ id: "u-m" }), false), { showOnHome: false });
+    assert.deepEqual(repo.setShowOnHome.mock.calls[0].arguments, ["NPSI-FAM-000001", false]);
+    await rejectsWith(service.setHomeVisibility(user({ id: "u-kid" }), false), 403, HOME_HEAD_ONLY);
+    await rejectsWith(service.setHomeVisibility(user({ id: "u-new" }), true), 403, HOME_HEAD_ONLY);
   });
 });

@@ -32,6 +32,10 @@ export class MyOpenTransferRequestVo {
   @ApiProperty({ example: "2026-11-18T10:00:00.000Z" }) createdAt!: string;
 }
 
+export class MyHomeVisibilityVo {
+  @ApiProperty({ type: "boolean" }) showOnHome!: boolean;
+}
+
 // A family added this account's mobile / email to one of its members: the account joins that family only if it accepts.
 export class FamilyInvitationVo {
   @ApiProperty({ type: "string", description: "The family member record (id)" }) memberId!: string;

@@ -38,6 +38,7 @@ const v1 = {
   logoutEverywhere: () => ["DELETE", "/api/v1/auth/sessions"],
   myFamily: () => ["GET", "/api/v1/me/family"],
   myFamilyInvitations: () => ["GET", "/api/v1/me/family-invitations"],
+  myHomeVisibility: () => ["PUT", "/api/v1/me/home-visibility"],
   acceptFamilyInvitation: (id) => ["POST", `/api/v1/me/family-invitations/${id}/acceptance`],
   declineFamilyInvitation: (id) => ["DELETE", `/api/v1/me/family-invitations/${id}`],
   paymentScreenshot: () => ["POST", "/api/v1/me/payment-screenshots"],
