@@ -16213,10 +16213,6 @@
           "expiresInSeconds": {
             "type": "number",
             "example": 600
-          },
-          "message": {
-            "type": "string",
-            "description": "Email: the same note whether or not an account uses it"
           }
         },
         "required": [
@@ -16273,6 +16269,11 @@
           "mobile": {
             "type": "string",
             "example": "9876543210"
+          },
+          "email": {
+            "type": "string",
+            "example": "member@example.com",
+            "description": "Instead of the mobile: the email the code went to"
           },
           "verificationToken": {
             "type": "string",

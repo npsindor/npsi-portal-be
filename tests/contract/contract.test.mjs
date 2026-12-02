@@ -2252,23 +2252,36 @@ describe("security findings (final5 report)", () => {
     await query("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE phone = '9100000099')");
     await query("DELETE FROM users WHERE phone = '9100000099'");
   });
-  test("Login or Sign up by email: existing accounts only, the same answer for an unknown email; administrators use the password", async () => {
-    const note = "If an account uses this email, a sign-in code is on its way. New here? Continue with your mobile number.";
-    const unknown = await api("loginCode").send({ email: "nobody@test.local" });
-    assert.deepEqual([unknown.status, unknown.body.message], [200, note]);
-    const known = await api("loginCode").send({ email: "NoFamily@Test.Local" });
-    assert.deepEqual([known.status, known.body], [200, unknown.body], "can't tell which emails are registered");
-    await query("UPDATE users SET otp_hash = ?, otp_expires_at = DATE_ADD(NOW(), INTERVAL 10 MINUTE) WHERE email = 'nofamily@test.local'", [
-      createHash("sha256").update("135790").digest("hex"),
-    ]);
-    const res = await api("loginCodeVerify").send({ email: "nofamily@test.local", code: "135790" });
-    assert.deepEqual([res.status, res.body.status], [200, "LOGGED_IN"], JSON.stringify(res.body));
-    assertError(await api("loginCodeVerify").send({ email: "nofamily@test.local", code: "135790" }), 400, "Invalid or expired verification code.");
+  test("Login or Sign up by email: an existing account logs in, a new email signs up (mobile verified later); administrators use the password", async () => {
+    const hash = (value) => createHash("sha256").update(value).digest("hex");
+    // No mail server here: the code an inbox would get is put in place directly.
+    const codeFor = (email) =>
+      query(
+        "INSERT INTO otp_challenges (id, email, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'EMAIL', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+        [email, hash("135790")],
+      );
+    await codeFor("nofamily@test.local");
+    assertError(await api("loginCodeVerify").send({ email: "nofamily@test.local", code: "000000" }), 400, "Invalid or expired verification code.");
+    const known = await api("loginCodeVerify").send({ email: "NoFamily@Test.Local", code: "135790" });
+    assert.deepEqual([known.status, known.body.status, known.body.user?.email], [200, "LOGGED_IN", "nofamily@test.local"], JSON.stringify(known.body));
+    await codeFor("brand.new@test.local");
+    const fresh = await api("loginCodeVerify").send({ email: "brand.new@test.local", code: "135790" });
+    assert.deepEqual([fresh.body.status, fresh.headers["set-cookie"]], ["NEW_ACCOUNT", undefined], JSON.stringify(fresh.body));
+    const created = await api("signUp").send({ email: "brand.new@test.local", verificationToken: fresh.body.verificationToken, fullName: "Brand New" });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.deepEqual([created.body.user.email, created.body.user.phone, created.body.user.phoneVerified], ["brand.new@test.local", null, false]);
+    assertError(
+      await api("signUp").send({ email: "brand.new@test.local", verificationToken: fresh.body.verificationToken, fullName: "Again" }),
+      409,
+      "An account with this email already exists.",
+    );
     assertError(
       await api("loginCode").send({ email: "admin@test.local" }),
       403,
       'Administrators log in with their password and the sign-in code. Choose "Login with password".',
     );
+    await query("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = 'brand.new@test.local')");
+    await query("DELETE FROM users WHERE email = 'brand.new@test.local'");
   });
   test("30: removing a member closes its open transfer request", async () => {
     const kid = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({ familyId: FAMILY1, name: "Transfer Kid", relationship: "Son" });

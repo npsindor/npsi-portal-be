@@ -102,7 +102,6 @@ export class LoginCodeVo {
   @ApiProperty({ example: true }) ok: true;
   @ApiProperty({ enum: ["WHATSAPP", "SMS", "EMAIL", "DEV"], description: "Where the code was sent" }) channel: string;
   @ApiProperty({ example: 600 }) expiresInSeconds: number;
-  @ApiProperty({ required: false, description: "Email: the same note whether or not an account uses it" }) message?: string;
 }
 
 // The code was right: an existing account is logged in (session cookie set), or a new mobile number may create one.

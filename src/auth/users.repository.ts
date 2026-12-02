@@ -46,9 +46,10 @@ export class UsersRepository {
 
   // "Login or Sign up" with a new number: the code reached it, so the mobile is verified; no email or password yet
   // (both can be added later in Settings, the email confirmed by its own code).
-  async insertCodeSignup(id: string, fullName: string, phone: string): Promise<void> {
+  // A mobile sign-up: the mobile is proven. An email sign-up: the email is proven, no mobile yet (verified later).
+  async insertCodeSignup(id: string, fullName: string, phone: string | null, email: string | null): Promise<void> {
     await this.prisma.user.create({
-      data: { id, email: null, fullName, phone, phoneVerified: true, passwordHash: null, role: "user", status: "active", isVerified: true },
+      data: { id, email, fullName, phone, phoneVerified: Boolean(phone), passwordHash: null, role: "user", status: "active", isVerified: true },
     });
   }
 

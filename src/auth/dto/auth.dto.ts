@@ -135,6 +135,7 @@ export class LoginCodeCheckDto {
 
 export class SignUpDto {
   @ApiPropertyOptional({ example: "9876543210" }) @IsOptional() mobile?: string;
+  @ApiPropertyOptional({ example: "member@example.com", description: "Instead of the mobile: the email the code went to" }) @IsOptional() email?: string;
   @ApiPropertyOptional({ description: "verificationToken from POST /auth/login-codes/verifications (status NEW_ACCOUNT)" })
   @IsOptional()
   verificationToken?: string;

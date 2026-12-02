@@ -29,7 +29,7 @@ import type {
   VerifyMobileOtpDto,
   VerifyOtpDto,
 } from "./dto/auth.dto.js";
-import { MobileOtpService, type OtpPurpose, validMobile } from "./mobile-otp.service.js";
+import { EmailCodeService, MobileOtpService, type OtpPurpose, validMobile } from "./mobile-otp.service.js";
 import { UsersRepository } from "./users.repository.js";
 import {
   AccountVo,
@@ -55,9 +55,8 @@ export const ADMIN_CODE_NOT_SENT = "The sign-in code could not be sent. Please t
 export const OTP_INVALID_CODE = "Invalid or expired verification code.";
 export const ADMIN_USE_PASSWORD = 'Administrators log in with their password and the sign-in code. Choose "Login with password".';
 export const NAME_REQUIRED = "Enter your full name.";
-// "Login or Sign up" by email reaches existing accounts only (a new account starts with a mobile number); the answer is
-// the same either way, so this can't be used to find out which emails are registered.
-export const EMAIL_LOGIN_SENT = "If an account uses this email, a sign-in code is on its way. New here? Continue with your mobile number.";
+export const EMAIL_TAKEN = "An account with this email already exists.";
+
 export const COMMON_PASSWORD = "This password is too common and easy to guess. Choose a different one.";
 const PASSWORD_RULE = "Password must be at least 8 characters.";
 
@@ -146,6 +145,7 @@ export class AuthService {
     private readonly recaptcha: RecaptchaService,
     private readonly config: AppConfigService,
     private readonly mobileOtp: MobileOtpService,
+    private readonly emailCodes: EmailCodeService,
   ) {}
 
   // ---- "Login or Sign up" (one screen, as on Flipkart): a code to the mobile or email, then in -------------------------
@@ -162,9 +162,9 @@ export class AuthService {
       if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
       const user = await this.users.findByEmail(email);
       if (user?.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
-      // Not awaited: the reply takes as long for an unknown email as for a real account.
-      if (user) this.issueOtp(user, "Your sign-in code").catch(logMailError("sign-in code"));
-      return { ok: true, channel: "EMAIL", expiresInSeconds: 600, message: EMAIL_LOGIN_SENT };
+      // Every email gets a code (an existing account logs in, a new email signs up), so the answer shows nothing about
+      // which emails are registered.
+      return { ok: true, ...(await this.emailCodes.send(email, "LOGIN")) };
     }
     const mobile = validMobile(body?.mobile);
     const user = await this.users.findByMobile(mobile);
@@ -178,10 +178,11 @@ export class AuthService {
       .trim()
       .toLowerCase();
     if (email) {
-      if (!/^\d{6}$/.test(code)) throw new ApiError(400, "A valid 6-digit verification code is required.");
+      const verificationToken = await this.emailCodes.verify(email, "LOGIN", code);
       const existing = await this.users.findByEmail(email);
-      const valid = existing?.otpHash && existing.otpExpiresAt && existing.otpExpiresAt > new Date() && safeEqual(hashOtp(code), existing.otpHash);
-      if (!existing || !valid || existing.role === "admin") throw new ApiError(400, OTP_INVALID_CODE);
+      if (!existing) return { status: "NEW_ACCOUNT", verificationToken };
+      if (existing.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
+      await this.emailCodes.consume(email, "LOGIN", verificationToken);
       return this.startCodeSession(existing, true);
     }
     const mobile = validMobile(body?.mobile);
@@ -205,19 +206,29 @@ export class AuthService {
     return { status: "LOGGED_IN", user: PublicUserVo.from(fresh), account: AccountVo.from(account), accessToken: token };
   }
 
-  // A new number after its code: the account is created with the name only, and logged in.
+  // A new number or email after its code: the account is created with the name only, and logged in. An email sign-up
+  // verifies a mobile later (needed before a registration is submitted); a mobile sign-up adds an email later.
   async signUp(body: SignUpDto): Promise<IssuedSession> {
-    const mobile = validMobile(body?.mobile);
+    const email = String(body?.email || "")
+      .trim()
+      .toLowerCase();
+    const mobile = email ? null : validMobile(body?.mobile);
     const fullName = String(body?.fullName || "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 255);
     if (!fullName) throw new ApiError(400, NAME_REQUIRED);
     if (/[<>]/.test(fullName)) throw new ApiError(400, 'The "fullName" field cannot contain < or > characters.');
-    if (await this.users.findByMobile(mobile)) throw new ApiError(409, MOBILE_TAKEN);
-    await this.mobileOtp.consume(mobile, "LOGIN", body?.verificationToken);
+    if (email) {
+      if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
+      if (await this.users.findIdByEmail(email)) throw new ApiError(409, EMAIL_TAKEN);
+      await this.emailCodes.consume(email, "LOGIN", body?.verificationToken);
+    } else if (mobile) {
+      if (await this.users.findByMobile(mobile)) throw new ApiError(409, MOBILE_TAKEN);
+      await this.mobileOtp.consume(mobile, "LOGIN", body?.verificationToken);
+    }
     const id = randomId();
-    await this.users.insertCodeSignup(id, fullName, mobile);
+    await this.users.insertCodeSignup(id, fullName, mobile, email || null);
     const token = createToken();
     await this.users.startSession(id, sha256(token));
     const user = (await this.users.findById(id)) as UserRow;

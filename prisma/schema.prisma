@@ -1151,7 +1151,10 @@ model SagunNotice {
 
 model OtpChallenge {
   id                String    @id @db.VarChar(64)
-  mobileDigits      String    @map("mobile_digits") @db.VarChar(10)
+  /// The mobile the code went to; null for a code sent to an email (Login or Sign up by email).
+  mobileDigits      String?   @map("mobile_digits") @db.VarChar(10)
+  /// The email the code went to (Login or Sign up by email, also for an email with no account yet).
+  email             String?   @db.VarChar(255)
   purpose           String    @db.VarChar(16)
   codeHash          String    @map("code_hash") @db.VarChar(64)
   /// Set when MSG91's OTP widget sent the code: MSG91 created it and checks it with this request id (codeHash then matches nothing).
@@ -1166,6 +1169,7 @@ model OtpChallenge {
   createdAt         DateTime  @default(now()) @map("created_at") @db.DateTime(0)
 
   @@index([mobileDigits, purpose, createdAt])
+  @@index([email, purpose, createdAt], map: "otp_challenges_email_purpose_created_at_idx")
   @@map("otp_challenges")
 }
 

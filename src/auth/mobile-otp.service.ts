@@ -156,3 +156,64 @@ export class MobileOtpService {
     return channel !== "EMAIL";
   }
 }
+
+export const EMAIL_HOURLY = "Too many codes requested for this email. Please try again in an hour.";
+export const EMAIL_VERIFICATION_EXPIRED = "Your email verification has expired. Please verify your email again.";
+export const EMAIL_CODE_UNAVAILABLE = "The code could not be emailed right now. Please try again later.";
+
+// One-time codes sent to an email (Login or Sign up by email): the same limits as mobile codes (one per 30 seconds,
+// 5 an hour, 5 tries, 10 minutes), also for an email with no account yet. A correct code yields a short-lived
+// single-use verification token.
+@Injectable()
+export class EmailCodeService {
+  constructor(
+    private readonly challenges: OtpChallengesRepository,
+    private readonly mail: MailService,
+    private readonly config: AppConfigService,
+  ) {}
+
+  async send(email: string, purpose: OtpPurpose): Promise<{ channel: OtpDelivery; expiresInSeconds: number }> {
+    const now = Date.now();
+    const last = await this.challenges.latestForEmail(email, purpose);
+    if (last && now - last.createdAt.getTime() < RESEND_GAP_MS) throw new ApiError(429, OTP_WAIT);
+    if ((await this.challenges.countSinceForEmail(email, new Date(now - 60 * 60 * 1000))) >= MAX_PER_HOUR) throw new ApiError(429, EMAIL_HOURLY);
+    const code = generateOtp();
+    let channel: OtpDelivery = "EMAIL";
+    if (this.mail.isConfigured()) {
+      try {
+        await this.mail.send({
+          to: email,
+          subject: "Your NPS Indore sign-in code / आपका साइन-इन कोड",
+          html: `<p>Your NPS Indore sign-in code is / आपका साइन-इन कोड:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px;">${code}</p><p>Valid for 10 minutes. / 10 मिनट तक मान्य।</p><p>If you did not ask for this, ignore this email. / यदि आपने यह अनुरोध नहीं किया है, तो इस ईमेल को अनदेखा करें।</p>`,
+          text: `Your NPS Indore sign-in code is ${code}. Valid for 10 minutes. If you did not ask for this, ignore this email.`,
+        });
+      } catch (error) {
+        console.error("[mailer] sign-in code failed:", error instanceof Error ? error.message : error);
+        throw new ApiError(503, EMAIL_CODE_UNAVAILABLE);
+      }
+    } else if (this.config.appEnv === "development") {
+      console.warn(`[otp] development only — email code for ${email.slice(0, 2)}***: ${code}`);
+      channel = "DEV";
+    } else throw new ApiError(503, EMAIL_CODE_UNAVAILABLE);
+    await this.challenges.create({ id: randomId(), email, purpose, codeHash: hashOtp(code), channel, expiresAt: new Date(now + CODE_TTL_MS) });
+    return { channel, expiresInSeconds: CODE_TTL_MS / 1000 };
+  }
+
+  async verify(email: string, purpose: OtpPurpose, code: string): Promise<string> {
+    if (!/^\d{6}$/.test(code)) throw new ApiError(400, "A valid 6-digit verification code is required.");
+    const challenge = await this.challenges.latestForEmail(email, purpose);
+    if (!challenge || challenge.verifiedAt || challenge.expiresAt.getTime() <= Date.now()) throw new ApiError(400, OTP_INVALID);
+    if (challenge.attempts >= MAX_ATTEMPTS) throw new ApiError(429, OTP_TOO_MANY);
+    if (!safeEqual(hashOtp(code), challenge.codeHash)) {
+      await this.challenges.addAttempt(challenge.id);
+      throw new ApiError(400, OTP_INVALID);
+    }
+    const token = createToken();
+    await this.challenges.markVerified(challenge.id, sha256(token), new Date(Date.now() + TOKEN_TTL_MS));
+    return token;
+  }
+
+  async consume(email: string, purpose: OtpPurpose, token: string | undefined): Promise<void> {
+    if (!token || !(await this.challenges.consumeForEmail(sha256(token), email, purpose))) throw new ApiError(400, EMAIL_VERIFICATION_EXPIRED);
+  }
+}
