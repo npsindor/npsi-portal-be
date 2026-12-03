@@ -1,5 +1,6 @@
 import type { Db } from "../../database/prisma.service.js";
 import type { UserRow } from "../session/session.service.js";
+import { canonicalVillage } from "../utils/villages.js";
 
 // The admin work the super admin can hand to a registered member (Admin → Assign roles). Each area opens only the
 // API routes of its admin page. Approval areas: read + approve, for the member's villages; creating, editing and
@@ -39,7 +40,8 @@ export async function adminScopeOf(db: Db, user: UserRow | null): Promise<AdminS
   if (!row?.active) return null;
   const areas = strings(row.areas).filter((area): area is AdminArea => (ADMIN_AREAS as readonly string[]).includes(area));
   if (!areas.length) return null;
-  return { superAdmin: false, areas, allVillages: row.allVillages, villages: strings(row.villages) };
+  // Read in their correct spelling, so a village saved as "Ghegoan" still matches the "Ghegaon" records.
+  return { superAdmin: false, areas, allVillages: row.allVillages, villages: [...new Set(strings(row.villages).map((v) => String(canonicalVillage(v))))] };
 }
 
 // Whether a record's village (any of the given names, e.g. village and native place) is inside the scope.

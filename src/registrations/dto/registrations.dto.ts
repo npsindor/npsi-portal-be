@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from "@nestjs/swagger";
 import { IsIn, IsNumber, IsOptional, Matches, Max, Min } from "class-validator";
 import { BLOOD_GROUPS } from "../../blood-help/blood-help.rules.js";
 import { ListQueryDto } from "../../common/dto/list-query.dto.js";
+import { CanonicalVillage } from "../../common/utils/villages.js";
 import { OptionalAnniversaryDate, OptionalBoolean, OptionalChoice, OptionalText, RequiredChoice, RequiredText } from "../../common/validation/fields.js";
 import { MARITAL_STATUSES } from "../../family-members/dto/family-members.dto.js";
 import { LANGS, type Lang } from "../../notifications/notification-texts.js";
@@ -58,6 +59,7 @@ export class RegistrationDto {
   pincode!: string;
 
   @RequiredText("Native village is required.", 150)
+  @CanonicalVillage()
   nativeVillage!: string;
 
   @OptionalText(120, { description: "File id returned by POST /me/payment-screenshots (required for a new registration)" })
