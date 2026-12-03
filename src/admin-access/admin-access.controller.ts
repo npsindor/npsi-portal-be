@@ -13,7 +13,7 @@ import {
 } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength } from "class-validator";
-import { ADMIN_AREAS } from "../common/admin-access/admin-scope.js";
+import { ADMIN_AREAS, isContentArea } from "../common/admin-access/admin-scope.js";
 import { CurrentUser } from "../common/decorators/current-user.decorator.js";
 import { loginAccount } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
@@ -174,7 +174,8 @@ export class AdminAccessService {
     const areas = [...new Set(dto.areas)];
     if (!areas.length) throw new ApiError(400, "Choose at least one admin access.");
     const villages = dto.allVillages ? [] : clean(dto.villages);
-    if (!dto.allVillages && !villages.length) throw new ApiError(400, "Choose the villages, or all villages.");
+    // Villages matter only for approval work; website content areas have no village limit.
+    if (!dto.allVillages && !villages.length && areas.some((area) => !isContentArea(area))) throw new ApiError(400, "Choose the villages, or all villages.");
     const data = { areas, villages, allVillages: dto.allVillages, active: dto.active ?? true, note: dto.note?.trim() || null, grantedById: admin.id };
     await this.db.adminAccess.upsert({ where: { userId }, create: { userId, ...data }, update: data });
     const saved = (await this.list()).find((row) => row.userId === userId);

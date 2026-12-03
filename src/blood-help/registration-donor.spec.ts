@@ -17,9 +17,9 @@ const fakeDb = (rows: Array<Record<string, unknown>> = []) => {
   };
   return db as unknown as Db & { rows: typeof rows };
 };
-const entry = { userId: "user-1", bloodGroup: "B+", name: "  Ramesh   Patidar ", mobile: "+91 98765 43210", city: "Indore" };
+const entry = { userId: "user-1", bloodGroup: "B+", name: "  Ramesh   Patidar ", mobile: "+91 98765 43210" };
 
-test("an approved registration with a blood group adds the applicant to the donor list, available", async () => {
+test("an approved registration whose applicant ticked Become a donor adds them, available, with name and mobile only", async () => {
   const db = fakeDb();
   assert.equal(await addRegistrationDonor(db, entry), true);
   assert.equal(db.rows.length, 1);
@@ -31,7 +31,7 @@ test("an approved registration with a blood group adds the applicant to the dono
       bloodGroup: "B+",
       name: "Ramesh Patidar",
       mobile: "9876543210",
-      city: "Indore",
+      city: null,
       available: true,
     },
   );

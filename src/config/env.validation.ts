@@ -41,6 +41,9 @@ export class EnvironmentVariables {
   @IsOptional() @IsString() MSG91_SMS_BIRTHDAY_TEMPLATE_ID?: string;
   @IsOptional() @IsString() MSG91_SMS_BIRTHDAY_VAR?: string;
   @IsOptional() @IsString() BIRTHDAY_GREETINGS_JOB?: string;
+  @IsOptional() @IsString() MSG91_WHATSAPP_CERTIFICATE_TEMPLATE?: string;
+  @IsOptional() @IsString() MSG91_WHATSAPP_CERTIFICATE_NUMBER?: string;
+  @IsOptional() @IsString() PUBLIC_API_URL?: string;
   @IsOptional() @IsString() PAYMENTS_PRIVATE_DIR?: string;
 }
 

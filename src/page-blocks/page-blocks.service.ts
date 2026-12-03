@@ -35,8 +35,8 @@ export class PageBlocksService {
   constructor(private readonly repository: PageBlocksRepository) {}
 
   // Public: active blocks only. Admins see everything.
-  async list(query: PageBlockListQueryDto, user: UserRow | null): Promise<PageBlockVo[]> {
-    const admin = user?.role === "admin";
+  async list(query: PageBlockListQueryDto, user: UserRow | null, manager = user?.role === "admin"): Promise<PageBlockVo[]> {
+    const admin = manager;
     const rows = await this.repository.list({ ...(query.page ? { page: query.page } : {}), ...(admin ? {} : { active: true }) });
     return rows.map(toPageBlockVo);
   }

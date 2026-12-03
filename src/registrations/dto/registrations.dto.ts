@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from "@nestjs/swagger";
 import { IsIn, IsNumber, IsOptional, Matches, Max, Min } from "class-validator";
 import { BLOOD_GROUPS } from "../../blood-help/blood-help.rules.js";
 import { ListQueryDto } from "../../common/dto/list-query.dto.js";
-import { OptionalChoice, OptionalText, RequiredChoice, RequiredText } from "../../common/validation/fields.js";
+import { OptionalAnniversaryDate, OptionalBoolean, OptionalChoice, OptionalText, RequiredChoice, RequiredText } from "../../common/validation/fields.js";
 import { MARITAL_STATUSES } from "../../family-members/dto/family-members.dto.js";
 import { LANGS, type Lang } from "../../notifications/notification-texts.js";
 import { CITIES, GENDERS, PAYMENT_DECISIONS, REGISTRATION_TYPES } from "../registration.rules.js";
@@ -32,8 +32,17 @@ export class RegistrationDto {
   @OptionalText(150, { description: 'Student registration: class or course, e.g. "12th" or "B.Tech (Computer Science)"' })
   education?: string | null;
 
-  @OptionalChoice(BLOOD_GROUPS, { description: "The applicant's blood group (optional); on approval they join the Blood Donor list" })
-  bloodGroup?: string | null;
+  @RequiredChoice(BLOOD_GROUPS, "Blood group is required.", { description: "The applicant's blood group" })
+  bloodGroup!: string;
+
+  @OptionalAnniversaryDate({ description: "Family registration: the head's marriage anniversary (when married), YYYY-MM-DD" })
+  anniversaryDate?: string | null;
+
+  @OptionalText(16, { description: "The contact mobile for this registration when the account has none (an email sign-up); 10 digits" })
+  mobile?: string | null;
+
+  @OptionalBoolean({ description: '"I want to become a blood donor": on approval the applicant joins the Blood Donor list (name and mobile only)' })
+  becomeDonor?: boolean | null;
 
   @RequiredChoice(CITIES, "City is required.")
   city!: string;

@@ -5633,6 +5633,18 @@
                 "Indore",
                 "Ujjain",
                 "Dewas",
+                "Ratlam",
+                "Mandsaur",
+                "Khandwa",
+                "Dhar",
+                "Burhanpur",
+                "Bhopal",
+                "Pune",
+                "Bangalore",
+                "Mumbai",
+                "Hyderabad",
+                "Noida",
+                "Delhi",
                 "Other",
                 "Khargone",
                 "Pithampur"
@@ -5765,6 +5777,18 @@
                 "Indore",
                 "Ujjain",
                 "Dewas",
+                "Ratlam",
+                "Mandsaur",
+                "Khandwa",
+                "Dhar",
+                "Burhanpur",
+                "Bhopal",
+                "Pune",
+                "Bangalore",
+                "Mumbai",
+                "Hyderabad",
+                "Noida",
+                "Delhi",
                 "Other",
                 "Khargone",
                 "Pithampur"
@@ -6209,7 +6233,7 @@
     },
     "/api/v1/home-highlights": {
       "get": {
-        "description": "Public: active slides inside their date window; admins see all.",
+        "description": "Public: active slides inside their date window; its managers see all.",
         "operationId": "HomeHighlightsController_list",
         "parameters": [
           {
@@ -6262,7 +6286,7 @@
         ]
       },
       "post": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Ads & home slider\" (Admin → Assign roles).",
         "operationId": "HomeHighlightsController_create",
         "parameters": [],
         "requestBody": {
@@ -6328,9 +6352,45 @@
         ]
       }
     },
+    "/api/v1/home-highlights/hidden-media": {
+      "get": {
+        "description": "Public. Paths under /advertising/ whose slide is inactive or outside its dates; the homepage leaves them out.",
+        "operationId": "HomeHighlightsController_hiddenMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "urls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Built-in ad images switched off by an admin",
+        "tags": [
+          "home-highlights"
+        ]
+      }
+    },
     "/api/v1/home-highlights/{id}": {
       "patch": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Ads & home slider\" (Admin → Assign roles).",
         "operationId": "HomeHighlightsController_update",
         "parameters": [
           {
@@ -6416,7 +6476,7 @@
         ]
       },
       "delete": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Ads & home slider\" (Admin → Assign roles).",
         "operationId": "HomeHighlightsController_remove",
         "parameters": [
           {
@@ -6467,7 +6527,7 @@
     },
     "/api/v1/community-posts": {
       "get": {
-        "description": "Public: active posts; admins see all.",
+        "description": "Public: active posts; its managers see all.",
         "operationId": "CommunityPostsController_list",
         "parameters": [
           {
@@ -6521,7 +6581,7 @@
         ]
       },
       "post": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Community Services\" (Admin → Assign roles).",
         "operationId": "CommunityPostsController_create",
         "parameters": [],
         "requestBody": {
@@ -6589,7 +6649,7 @@
     },
     "/api/v1/community-posts/{id}": {
       "patch": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Community Services\" (Admin → Assign roles).",
         "operationId": "CommunityPostsController_update",
         "parameters": [
           {
@@ -6675,7 +6735,7 @@
         ]
       },
       "delete": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Community Services\" (Admin → Assign roles).",
         "operationId": "CommunityPostsController_remove",
         "parameters": [
           {
@@ -6726,7 +6786,7 @@
     },
     "/api/v1/page-blocks": {
       "get": {
-        "description": "Public: active blocks; admins see all.",
+        "description": "Public: active blocks; its managers see all.",
         "operationId": "PageBlocksController_list",
         "parameters": [
           {
@@ -6791,7 +6851,7 @@
         ]
       },
       "post": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Page content\" (Admin → Assign roles).",
         "operationId": "PageBlocksController_create",
         "parameters": [],
         "requestBody": {
@@ -6859,7 +6919,7 @@
     },
     "/api/v1/page-blocks/{id}": {
       "patch": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Page content\" (Admin → Assign roles).",
         "operationId": "PageBlocksController_update",
         "parameters": [
           {
@@ -6945,7 +7005,7 @@
         ]
       },
       "delete": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"Page content\" (Admin → Assign roles).",
         "operationId": "PageBlocksController_remove",
         "parameters": [
           {
@@ -9227,6 +9287,24 @@
         ]
       }
     },
+    "/api/v1/home-members/anniversaries": {
+      "get": {
+        "operationId": "HomeMembersController_anniversaries",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "[{ id, name, names, place, photoUrl, partnerPhotoUrl }] — no dates or years"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "summary": "Public: today's marriage anniversaries (India time) of the families shown on the home page; a couple is one card",
+        "tags": [
+          "Home page"
+        ]
+      }
+    },
     "/api/v1/birthday-wishes": {
       "post": {
         "description": "Public. Logged in: sent under the account's name. Public visitor: senderName and reCAPTCHA required; the IP address is kept for spam checks (super admin only). The same clientRequestId (or the same message again) returns the saved wish with 200.",
@@ -9294,7 +9372,7 @@
             }
           }
         },
-        "summary": "Send a birthday wish to a member on today's home page birthday list",
+        "summary": "Send a birthday or anniversary wish to someone on today's home page list",
         "tags": [
           "birthday-wishes"
         ]
@@ -9349,6 +9427,18 @@
             "description": "Exact recipient member id",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "occasion",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BIRTHDAY",
+                "ANNIVERSARY"
+              ]
             }
           },
           {
@@ -9583,6 +9673,417 @@
         "summary": "Delete a birthday wish",
         "tags": [
           "birthday-wishes"
+        ]
+      }
+    },
+    "/api/v1/certificates": {
+      "get": {
+        "operationId": "CertificatesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "[{ kind, number, name, date, email, mobile, village, emailedAt, emailStatus, whatsappAt, … }]"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Every approved family (head) and student with their certificate's email / WhatsApp status",
+        "tags": [
+          "certificates"
+        ]
+      }
+    },
+    "/api/v1/certificates/settings": {
+      "get": {
+        "operationId": "CertificatesController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The certificate texts and whether new members get it by email",
+        "tags": [
+          "certificates"
+        ]
+      },
+      "put": {
+        "operationId": "CertificatesController_save",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Save the certificate texts and the automatic email option",
+        "tags": [
+          "certificates"
+        ]
+      }
+    },
+    "/api/v1/certificates/previews": {
+      "post": {
+        "operationId": "CertificatesController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificatePreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A sample certificate (PDF) with these texts",
+        "tags": [
+          "certificates"
+        ]
+      }
+    },
+    "/api/v1/certificates/{kind}/{number}/pdf": {
+      "get": {
+        "operationId": "CertificatesController_pdf",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FAMILY",
+                "STUDENT"
+              ]
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "description": "Family id (NPSI-FAM-…) or student id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One member's certificate (PDF)",
+        "tags": [
+          "certificates"
+        ]
+      }
+    },
+    "/api/v1/certificates/{kind}/{number}/emails": {
+      "post": {
+        "operationId": "CertificatesController_email",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FAMILY",
+                "STUDENT"
+              ]
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "description": "Family id (NPSI-FAM-…) or student id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ sent, to, detail }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Email the certificate (PDF attached) to the member now",
+        "tags": [
+          "certificates"
+        ]
+      }
+    },
+    "/api/v1/certificates/{kind}/{number}/whatsapp": {
+      "post": {
+        "operationId": "CertificatesController_whatsapp",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "FAMILY",
+                "STUDENT"
+              ]
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "description": "Family id (NPSI-FAM-…) or student id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateWhatsappDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ sent, detail }"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Send by WhatsApp (API, when set up), or record that it was shared by hand (manual: true)",
+        "tags": [
+          "certificates"
+        ]
+      }
+    },
+    "/api/v1/certificate-files/{token}": {
+      "get": {
+        "operationId": "CertificateFilesController_file",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public: a certificate PDF by its random link token",
+        "tags": [
+          "certificates"
         ]
       }
     },
@@ -11347,7 +11848,7 @@
     },
     "/api/v1/announcements": {
       "get": {
-        "description": "Public: active announcements only; admins see all.",
+        "description": "Public: active announcements only; its managers see all.",
         "operationId": "AnnouncementsController_list",
         "parameters": [
           {
@@ -11461,7 +11962,7 @@
         ]
       },
       "post": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"News & announcements\" (Admin → Assign roles).",
         "operationId": "AnnouncementsController_create",
         "parameters": [],
         "requestBody": {
@@ -11529,7 +12030,7 @@
     },
     "/api/v1/announcements/{id}": {
       "patch": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"News & announcements\" (Admin → Assign roles).",
         "operationId": "AnnouncementsController_update",
         "parameters": [
           {
@@ -11615,7 +12116,7 @@
         ]
       },
       "delete": {
-        "description": "Admin only.",
+        "description": "Super admin, or a member given \"News & announcements\" (Admin → Assign roles).",
         "operationId": "AnnouncementsController_remove",
         "parameters": [
           {
@@ -15540,8 +16041,23 @@
               "O+",
               "O-"
             ],
+            "description": "The applicant's blood group"
+          },
+          "anniversaryDate": {
+            "type": "string",
+            "format": "date",
             "nullable": true,
-            "description": "The applicant's blood group (optional); on approval they join the Blood Donor list"
+            "description": "Family registration: the head's marriage anniversary (when married), YYYY-MM-DD"
+          },
+          "mobile": {
+            "type": "string",
+            "nullable": true,
+            "description": "The contact mobile for this registration when the account has none (an email sign-up); 10 digits"
+          },
+          "becomeDonor": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "\"I want to become a blood donor\": on approval the applicant joins the Blood Donor list (name and mobile only)"
           },
           "city": {
             "type": "string",
@@ -15549,6 +16065,18 @@
               "Indore",
               "Ujjain",
               "Dewas",
+              "Ratlam",
+              "Mandsaur",
+              "Khandwa",
+              "Dhar",
+              "Burhanpur",
+              "Bhopal",
+              "Pune",
+              "Bangalore",
+              "Mumbai",
+              "Hyderabad",
+              "Noida",
+              "Delhi",
               "Other"
             ]
           },
@@ -15590,6 +16118,7 @@
           "lastName",
           "gender",
           "dob",
+          "bloodGroup",
           "city",
           "area",
           "address",
@@ -16183,6 +16712,12 @@
             "format": "date",
             "nullable": true
           },
+          "anniversaryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Marriage anniversary"
+          },
           "mobile": {
             "type": "string",
             "nullable": true
@@ -16253,6 +16788,7 @@
           "relationship",
           "gender",
           "dob",
+          "anniversaryDate",
           "mobile",
           "email",
           "education",
@@ -17502,6 +18038,12 @@
             "nullable": true,
             "description": "YYYY-MM-DD, before today"
           },
+          "anniversaryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Marriage anniversary (married members), YYYY-MM-DD"
+          },
           "mobile": {
             "type": "string",
             "nullable": true
@@ -17601,6 +18143,12 @@
             "format": "date",
             "nullable": true,
             "description": "YYYY-MM-DD, before today"
+          },
+          "anniversaryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Marriage anniversary (married members), YYYY-MM-DD"
           },
           "mobile": {
             "type": "string",
@@ -19120,7 +19668,11 @@
                 "REGISTRATIONS",
                 "STUDENT_REGISTRATIONS",
                 "PAYMENTS",
-                "FAMILIES"
+                "FAMILIES",
+                "HOME_HIGHLIGHTS",
+                "PAGE_CONTENT",
+                "NEWS",
+                "COMMUNITY_SERVICES"
               ]
             }
           },
@@ -19223,7 +19775,11 @@
                 "REGISTRATIONS",
                 "STUDENT_REGISTRATIONS",
                 "PAYMENTS",
-                "FAMILIES"
+                "FAMILIES",
+                "HOME_HIGHLIGHTS",
+                "PAGE_CONTENT",
+                "NEWS",
+                "COMMUNITY_SERVICES"
               ]
             }
           },
@@ -21155,6 +21711,15 @@
             "type": "string",
             "description": "The birthday member's id, as listed by GET /home-members/birthdays"
           },
+          "occasion": {
+            "type": "string",
+            "enum": [
+              "BIRTHDAY",
+              "ANNIVERSARY"
+            ],
+            "default": "BIRTHDAY",
+            "description": "ANNIVERSARY: a card of GET /home-members/anniversaries (recipientMemberId is that card's id)"
+          },
           "senderName": {
             "type": "string",
             "description": "Public visitors: the name shown with the wish (2–80 characters). Ignored when logged in."
@@ -21187,6 +21752,13 @@
           "recipientName": {
             "type": "string"
           },
+          "occasion": {
+            "type": "string",
+            "enum": [
+              "BIRTHDAY",
+              "ANNIVERSARY"
+            ]
+          },
           "senderName": {
             "type": "string"
           },
@@ -21208,6 +21780,7 @@
         "required": [
           "id",
           "recipientName",
+          "occasion",
           "senderName",
           "senderType",
           "message",
@@ -21254,6 +21827,13 @@
             "type": "string",
             "nullable": true
           },
+          "occasion": {
+            "type": "string",
+            "enum": [
+              "BIRTHDAY",
+              "ANNIVERSARY"
+            ]
+          },
           "senderName": {
             "type": "string"
           },
@@ -21281,6 +21861,7 @@
           "recipientMemberId",
           "recipientName",
           "recipientMembershipId",
+          "occasion",
           "senderName",
           "senderType",
           "message",
@@ -21336,6 +21917,13 @@
           "birthdayDate": {
             "type": "string",
             "format": "date"
+          },
+          "occasion": {
+            "type": "string",
+            "enum": [
+              "BIRTHDAY",
+              "ANNIVERSARY"
+            ]
           },
           "senderType": {
             "type": "string",
@@ -21398,6 +21986,7 @@
           "recipientName",
           "recipientMembershipId",
           "birthdayDate",
+          "occasion",
           "senderType",
           "senderName",
           "senderUserId",
@@ -21431,6 +22020,76 @@
         "required": [
           "moderationStatus"
         ]
+      },
+      "CertificateSettingsDto": {
+        "type": "object",
+        "properties": {
+          "certifyLine": {
+            "type": "string"
+          },
+          "bodyLine1": {
+            "type": "string"
+          },
+          "bodyLine2": {
+            "type": "string"
+          },
+          "signatoryTitle": {
+            "type": "string"
+          },
+          "signatoryName": {
+            "type": "string"
+          },
+          "autoEmail": {
+            "type": "boolean",
+            "description": "Email the certificate to every newly approved member"
+          }
+        },
+        "required": [
+          "certifyLine",
+          "bodyLine1",
+          "bodyLine2",
+          "signatoryTitle",
+          "autoEmail"
+        ]
+      },
+      "CertificatePreviewDto": {
+        "type": "object",
+        "properties": {
+          "certifyLine": {
+            "type": "string"
+          },
+          "bodyLine1": {
+            "type": "string"
+          },
+          "bodyLine2": {
+            "type": "string"
+          },
+          "signatoryTitle": {
+            "type": "string"
+          },
+          "signatoryName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Sample name"
+          }
+        },
+        "required": [
+          "certifyLine",
+          "bodyLine1",
+          "bodyLine2",
+          "signatoryTitle"
+        ]
+      },
+      "CertificateWhatsappDto": {
+        "type": "object",
+        "properties": {
+          "manual": {
+            "type": "boolean",
+            "description": "true: the admin shared it by hand (only the time is recorded)"
+          }
+        }
       },
       "GreetingSettingsDto": {
         "type": "object",

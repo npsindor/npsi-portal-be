@@ -31,6 +31,28 @@ export class AdminAreaGuard implements CanActivate {
   }
 }
 
+// Public routes whose managers see more (drafts, hidden items): the visitor's session if any, and their admin scope.
+@Injectable()
+export class OptionalAdminScopeGuard implements CanActivate {
+  constructor(
+    private readonly sessions: SessionService,
+    private readonly db: PrismaService,
+  ) {}
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<ScopedRequest>();
+    request.user = (await this.sessions.getBearerUser(request)) ?? undefined;
+    request.adminScope = (await adminScopeOf(this.db, request.user ?? null)) ?? undefined;
+    return true;
+  }
+}
+
+// true when the visitor may manage the given area (the super admin, or a member given that area), on a route with
+// OptionalAdminScopeGuard or AdminAreaGuard.
+export const ManagesArea = createParamDecorator((area: AdminArea, context: ExecutionContext): boolean => {
+  const scope = context.switchToHttp().getRequest<ScopedRequest>().adminScope;
+  return Boolean(scope && (scope.superAdmin || scope.areas.includes(area)));
+});
+
 // The scope AdminAreaGuard attached.
 export const CurrentAdminScope = createParamDecorator((_data: unknown, context: ExecutionContext): AdminScope => {
   const scope = context.switchToHttp().getRequest<ScopedRequest>().adminScope;

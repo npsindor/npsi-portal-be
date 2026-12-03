@@ -23,6 +23,7 @@ import {
 } from "./vo/birthday-wishes.vo.js";
 
 export const WISH_NOT_TODAY = "Birthday wishes can be sent only on the day of the birthday shown on the home page.";
+export const WISH_NOT_ANNIVERSARY = "Anniversary wishes can be sent only on the day of the anniversary shown on the home page.";
 export const WISH_NAME_REQUIRED = "Please enter your name.";
 export const WISH_TOO_MANY = "You have already sent wishes to this person today. Thank you!";
 export const WISH_REQUEST_REUSED = "This request was already used for another wish. Please try again.";
@@ -52,13 +53,16 @@ export class BirthdayWishesService {
     // The same press of Submit (double click, retry after a timeout) returns the wish already saved.
     const earlier = await this.repo.byClientRequestId(dto.clientRequestId);
     if (earlier) {
-      if (earlier.recipientMemberId !== dto.recipientMemberId) throw new ApiError(409, WISH_REQUEST_REUSED);
+      if (earlier.recipientMemberId !== dto.recipientMemberId || earlier.occasion !== (dto.occasion ?? "BIRTHDAY"))
+        throw new ApiError(409, WISH_REQUEST_REUSED);
       return { status: 200, wish: toSentWishVo(earlier, await this.recipientName(earlier.recipientMemberId)) };
     }
 
     const today = indiaDate();
-    const birthday = (await this.home.birthdaysToday(today)).find((person) => person.id === dto.recipientMemberId);
-    if (!birthday) throw new ApiError(400, WISH_NOT_TODAY);
+    const occasion = dto.occasion ?? "BIRTHDAY";
+    const todays = occasion === "ANNIVERSARY" ? await this.home.anniversariesToday(today) : await this.home.birthdaysToday(today);
+    const birthday = todays.find((person) => person.id === dto.recipientMemberId);
+    if (!birthday) throw new ApiError(400, occasion === "ANNIVERSARY" ? WISH_NOT_ANNIVERSARY : WISH_NOT_TODAY);
 
     const senderName = user ? await this.accountName(user) : tidy(dto.senderName);
     if (!user) {
@@ -68,14 +72,14 @@ export class BirthdayWishesService {
     assertNoMarkup({ senderName, message: dto.message });
 
     const birthdayDate = new Date(`${today}T00:00:00Z`);
-    const sent = await this.repo.fromSender(dto.recipientMemberId, birthdayDate, { userId: user?.id ?? null, ip });
+    const sent = await this.repo.fromSender(dto.recipientMemberId, birthdayDate, occasion, { userId: user?.id ?? null, ip });
     // The same message sent again (a second tab, the back button) is the same wish.
     const same = sent.find((wish) => sameText(wish.message, dto.message));
     if (same) return { status: 200, wish: toSentWishVo(same, birthday.name) };
     if (sent.length >= WISHES_PER_SENDER) throw new ApiError(429, WISH_TOO_MANY);
 
     const recipient = await this.prisma.familyMember.findUnique({ where: { id: dto.recipientMemberId }, select: { familyId: true } });
-    if (!recipient) throw new ApiError(400, WISH_NOT_TODAY);
+    if (!recipient) throw new ApiError(400, occasion === "ANNIVERSARY" ? WISH_NOT_ANNIVERSARY : WISH_NOT_TODAY);
     const sender = user ? await this.senderMember(user) : null;
     try {
       const row = await this.repo.create({
@@ -83,6 +87,7 @@ export class BirthdayWishesService {
         recipientMemberId: dto.recipientMemberId,
         recipientFamilyId: recipient.familyId,
         birthdayDate,
+        occasion,
         senderType: user ? "MEMBER" : "PUBLIC",
         senderName: senderName.slice(0, 120),
         senderUserId: user?.id ?? null,
@@ -97,7 +102,8 @@ export class BirthdayWishesService {
     } catch (error) {
       // Two submits with the same request id at the same moment: the unique key kept one.
       const kept = await this.repo.byClientRequestId(dto.clientRequestId);
-      if (kept && kept.recipientMemberId === dto.recipientMemberId) return { status: 200, wish: toSentWishVo(kept, birthday.name) };
+      if (kept && kept.recipientMemberId === dto.recipientMemberId && kept.occasion === occasion)
+        return { status: 200, wish: toSentWishVo(kept, birthday.name) };
       throw error;
     }
   }
@@ -125,6 +131,7 @@ export class BirthdayWishesService {
   async list(query: BirthdayWishListQueryDto): Promise<AdminBirthdayWishVo[]> {
     const where: Prisma.BirthdayWishWhereInput = {
       ...(query.recipientMemberId ? { recipientMemberId: query.recipientMemberId } : {}),
+      ...(query.occasion ? { occasion: query.occasion } : {}),
       ...(query.senderType ? { senderType: query.senderType } : {}),
       ...(query.status ? { moderationStatus: query.status } : {}),
     };

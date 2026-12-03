@@ -14,9 +14,8 @@ export class AnnouncementsService {
   constructor(private readonly repo: AnnouncementsRepository) {}
 
   // Drafts, archived and not-yet-scheduled ones are only for admins.
-  async list(query: AnnouncementListQueryDto, user: UserRow | null): Promise<AnnouncementVo[]> {
-    const visible: Prisma.AnnouncementWhereInput =
-      user?.role === "admin" ? {} : { status: "Active", OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }] };
+  async list(query: AnnouncementListQueryDto, user: UserRow | null, manager = user?.role === "admin"): Promise<AnnouncementVo[]> {
+    const visible: Prisma.AnnouncementWhereInput = manager ? {} : { status: "Active", OR: [{ publishAt: null }, { publishAt: { lte: new Date() } }] };
     const where: Prisma.AnnouncementWhereInput = { ...visible, ...(query.category ? { category: query.category } : {}) };
     const rows = await this.repo.list(where, toOrderBy(query.order ?? "-createdAt"), query.limit ?? DEFAULT_LIMIT, query.offset);
     return rows.map(toAnnouncementVo);

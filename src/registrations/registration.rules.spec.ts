@@ -132,3 +132,22 @@ test("a proven sign-up contact: a verified mobile or an email", async () => {
   assert.equal(hasProvenContact({ phone: null, phoneVerified: false, email: "a@b.in" }), true);
   assert.equal(hasProvenContact({ phone: "9876500001", phoneVerified: false, email: null }), false);
 });
+
+test("current address cities: the new cities are listed and each gets its own state", async () => {
+  const { CITIES, stateOfCity } = await import("./registration.rules.js");
+  for (const city of ["Ratlam", "Mandsaur", "Khandwa", "Dhar", "Burhanpur", "Bhopal", "Pune", "Bangalore", "Mumbai", "Hyderabad", "Noida", "Delhi"])
+    assert.ok((CITIES as readonly string[]).includes(city), city);
+  assert.equal(CITIES.at(-1), "Other", "Other stays last");
+  assert.deepEqual(["Indore", "Ratlam", "Bhopal", "Pune", "Mumbai", "Bangalore", "Hyderabad", "Noida", "Delhi", "Other"].map(stateOfCity), [
+    "Madhya Pradesh",
+    "Madhya Pradesh",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Maharashtra",
+    "Karnataka",
+    "Telangana",
+    "Uttar Pradesh",
+    "Delhi",
+    null,
+  ]);
+});

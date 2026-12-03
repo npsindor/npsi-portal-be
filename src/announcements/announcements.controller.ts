@@ -12,9 +12,9 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { AdminAreaGuard, AdminAreaRoute, ManagesArea, OptionalAdminScopeGuard } from "../common/admin-access/admin-area.guard.js";
 import { CurrentUser, OptionalUser } from "../common/decorators/current-user.decorator.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
-import { AdminGuard, OptionalUserGuard } from "../common/guards/auth.guards.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { AnnouncementsService } from "./announcements.service.js";
 import { AnnouncementListQueryDto, CreateAnnouncementDto, UpdateAnnouncementDto } from "./dto/announcements.dto.js";
@@ -27,17 +27,18 @@ export class AnnouncementsController {
   constructor(private readonly announcements: AnnouncementsService) {}
 
   @Get()
-  @UseGuards(OptionalUserGuard)
-  @ApiOperation({ summary: "List announcements", description: "Public: active announcements only; admins see all." })
+  @UseGuards(OptionalAdminScopeGuard)
+  @ApiOperation({ summary: "List announcements", description: "Public: active announcements only; its managers see all." })
   @ApiOkResponse({ type: AnnouncementVo, isArray: true })
   @ApiBadRequestResponse({ type: ErrorVo, description: "Invalid order, limit or filter" })
-  list(@Query() query: AnnouncementListQueryDto, @OptionalUser() user: UserRow | null): Promise<AnnouncementVo[]> {
-    return this.announcements.list(query, user);
+  list(@Query() query: AnnouncementListQueryDto, @OptionalUser() user: UserRow | null, @ManagesArea("NEWS") manager: boolean): Promise<AnnouncementVo[]> {
+    return this.announcements.list(query, user, manager);
   }
 
   @Post()
-  @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "Create a announcement", description: "Admin only." })
+  @UseGuards(AdminAreaGuard)
+  @AdminAreaRoute("NEWS")
+  @ApiOperation({ summary: "Create a announcement", description: 'Super admin, or a member given "News & announcements" (Admin → Assign roles).' })
   @ApiCreatedResponse({ type: AnnouncementVo })
   @ApiBadRequestResponse({ type: ErrorVo })
   @ApiUnauthorizedResponse({ type: ErrorVo })
@@ -47,8 +48,9 @@ export class AnnouncementsController {
   }
 
   @Patch(":id")
-  @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "Update a announcement", description: "Admin only." })
+  @UseGuards(AdminAreaGuard)
+  @AdminAreaRoute("NEWS")
+  @ApiOperation({ summary: "Update a announcement", description: 'Super admin, or a member given "News & announcements" (Admin → Assign roles).' })
   @ApiParam({ name: "id", description: "Record id" })
   @ApiOkResponse({ type: AnnouncementVo })
   @ApiBadRequestResponse({ type: ErrorVo })
@@ -61,8 +63,9 @@ export class AnnouncementsController {
 
   @Delete(":id")
   @HttpCode(204)
-  @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "Delete a announcement", description: "Admin only." })
+  @UseGuards(AdminAreaGuard)
+  @AdminAreaRoute("NEWS")
+  @ApiOperation({ summary: "Delete a announcement", description: 'Super admin, or a member given "News & announcements" (Admin → Assign roles).' })
   @ApiParam({ name: "id", description: "Record id" })
   @ApiNoContentResponse({ description: "Deleted (also when the id did not exist)" })
   @ApiUnauthorizedResponse({ type: ErrorVo })

@@ -18,9 +18,9 @@ export class BirthdayWishesRepository {
   }
 
   // Wishes this sender (account, else IP address) already sent this member for this birthday.
-  fromSender(recipientMemberId: string, birthdayDate: Date, sender: { userId: string | null; ip: string | null }): Promise<BirthdayWish[]> {
+  fromSender(recipientMemberId: string, birthdayDate: Date, occasion: string, sender: { userId: string | null; ip: string | null }): Promise<BirthdayWish[]> {
     const who: Prisma.BirthdayWishWhereInput = sender.userId ? { senderUserId: sender.userId } : { senderUserId: null, ipAddress: sender.ip };
-    return this.prisma.birthdayWish.findMany({ where: { recipientMemberId, birthdayDate, ...who }, orderBy: { createdAt: "asc" } });
+    return this.prisma.birthdayWish.findMany({ where: { recipientMemberId, birthdayDate, occasion, ...who }, orderBy: { createdAt: "asc" } });
   }
 
   create(data: Prisma.BirthdayWishUncheckedCreateInput): Promise<BirthdayWish> {

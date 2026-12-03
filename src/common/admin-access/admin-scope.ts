@@ -2,9 +2,14 @@ import type { Db } from "../../database/prisma.service.js";
 import type { UserRow } from "../session/session.service.js";
 
 // The admin work the super admin can hand to a registered member (Admin → Assign roles). Each area opens only the
-// API routes of its admin page, read + approve; creating, editing and deleting stay with the super admin.
-export const ADMIN_AREAS = ["REGISTRATIONS", "STUDENT_REGISTRATIONS", "PAYMENTS", "FAMILIES"] as const;
+// API routes of its admin page. Approval areas: read + approve, for the member's villages; creating, editing and
+// deleting records stay with the super admin. Website content areas (one admin page each): add, edit, hide and
+// delete that page's content; they have no village limit.
+export const APPROVAL_AREAS = ["REGISTRATIONS", "STUDENT_REGISTRATIONS", "PAYMENTS", "FAMILIES"] as const;
+export const CONTENT_AREAS = ["HOME_HIGHLIGHTS", "PAGE_CONTENT", "NEWS", "COMMUNITY_SERVICES"] as const;
+export const ADMIN_AREAS = [...APPROVAL_AREAS, ...CONTENT_AREAS] as const;
 export type AdminArea = (typeof ADMIN_AREAS)[number];
+export const isContentArea = (area: string): boolean => (CONTENT_AREAS as readonly string[]).includes(area);
 
 // What the current account may do in the admin portal. superAdmin: everything, every village.
 export interface AdminScope {

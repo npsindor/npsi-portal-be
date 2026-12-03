@@ -95,4 +95,51 @@ export class HomeMembersService {
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
+
+  // "Today Anniversary": members of the chosen families whose marriage anniversary is today (India time), not one made
+  // INACTIVE. Husband and wife of one family with the same anniversary are one card ("Ramesh Patidar & Sita Patidar",
+  // the head first); the wish goes to the first of them. No dates or years are shown.
+  async anniversariesToday(today = indiaDate()) {
+    const members = await this.db.familyMember.findMany({
+      where: {
+        anniversaryDate: { not: null },
+        OR: [{ status: null }, { status: { notIn: HIDDEN_MEMBER } }],
+        family: { status: "ACTIVE", showOnHome: true },
+      },
+      select: {
+        id: true,
+        name: true,
+        anniversaryDate: true,
+        relationship: true,
+        photoUrl: true,
+        familyId: true,
+        createdAt: true,
+        family: { select: { village: true, nativePlace: true, ownerUserId: true } },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 20000,
+    });
+    const todays = members.filter((member) => member.anniversaryDate && isBirthdayOn(member.anniversaryDate, today));
+    const photos = await this.ownerPhotos(todays.filter((member) => isHead(member.relationship)).map((member) => member.family.ownerUserId));
+    const couples = new Map<string, typeof todays>();
+    for (const member of todays) {
+      const key = `${member.familyId}|${member.anniversaryDate?.toISOString().slice(0, 10)}`;
+      couples.set(key, [...(couples.get(key) ?? []), member]);
+    }
+    return [...couples.values()]
+      .map((group) => {
+        const people = [...group].sort((a, b) => Number(isHead(b.relationship)) - Number(isHead(a.relationship))).slice(0, 2);
+        const photoOf = (member: (typeof people)[number]) =>
+          member.photoUrl || (isHead(member.relationship) && member.family.ownerUserId ? photos.get(member.family.ownerUserId) : null) || null;
+        return {
+          id: people[0].id,
+          name: people.map((member) => tidy(member.name)).join(" & "),
+          names: people.map((member) => tidy(member.name)),
+          place: tidyOrNull(people[0].family.village || people[0].family.nativePlace),
+          photoUrl: photoOf(people[0]),
+          partnerPhotoUrl: people[1] ? photoOf(people[1]) : null,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
 }

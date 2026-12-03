@@ -31,7 +31,7 @@ export class BirthdayWishesController {
   @Post("birthday-wishes")
   @UseGuards(OptionalUserGuard)
   @ApiOperation({
-    summary: "Send a birthday wish to a member on today's home page birthday list",
+    summary: "Send a birthday or anniversary wish to someone on today's home page list",
     description:
       "Public. Logged in: sent under the account's name. Public visitor: senderName and reCAPTCHA required; the IP address is kept for spam checks (super admin only). The same clientRequestId (or the same message again) returns the saved wish with 200.",
   })

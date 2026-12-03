@@ -5,7 +5,35 @@ export const REGISTRATION_TYPES = ["FAMILY", "STUDENT"] as const;
 export type RegistrationType = (typeof REGISTRATION_TYPES)[number];
 export const FEES: Record<RegistrationType, number> = { FAMILY: 500, STUDENT: 100 };
 export const FEE_TYPES: Record<RegistrationType, string> = { FAMILY: "Family Registration", STUDENT: "Student Registration" };
-export const CITIES = ["Indore", "Ujjain", "Dewas", "Other"] as const;
+// Current address cities on the registration form ("Other" = a city not listed). CITY_STATES gives each its state.
+export const CITIES = [
+  "Indore",
+  "Ujjain",
+  "Dewas",
+  "Ratlam",
+  "Mandsaur",
+  "Khandwa",
+  "Dhar",
+  "Burhanpur",
+  "Bhopal",
+  "Pune",
+  "Bangalore",
+  "Mumbai",
+  "Hyderabad",
+  "Noida",
+  "Delhi",
+  "Other",
+] as const;
+export const CITY_STATES: Record<string, string> = {
+  Pune: "Maharashtra",
+  Mumbai: "Maharashtra",
+  Bangalore: "Karnataka",
+  Hyderabad: "Telangana",
+  Noida: "Uttar Pradesh",
+  Delhi: "Delhi",
+};
+// The state of a listed city: Madhya Pradesh unless CITY_STATES says otherwise; null for "Other".
+export const stateOfCity = (city: string): string | null => (city === "Other" ? null : (CITY_STATES[city] ?? "Madhya Pradesh"));
 export const GENDERS = ["Male", "Female", "Other"] as const;
 export const PAYMENT_DECISIONS = ["VERIFIED", "REJECTED", "REFUND_REQUESTED", "REFUND_PROCESSING", "REFUNDED", "REFUND_REJECTED"] as const;
 export type PaymentDecision = (typeof PAYMENT_DECISIONS)[number];

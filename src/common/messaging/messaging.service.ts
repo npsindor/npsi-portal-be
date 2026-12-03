@@ -111,6 +111,28 @@ export class MessagingService {
     return null;
   }
 
+  // WhatsApp document message with the registration certificate (an approved MSG91 template with a document header,
+  // MSG91_WHATSAPP_CERTIFICATE_TEMPLATE, body variable = the member's name). False when not set up or not delivered.
+  certificateReady(): boolean {
+    const m = this.config.msg91;
+    return Boolean(m.authKey && m.certificateNumber && m.certificateTemplate);
+  }
+  // The number certificates go out from, as people see it: "+91 91798 56878".
+  certificateSender(): string {
+    const digits = this.config.msg91.certificateNumber;
+    const local = digits.slice(-10);
+    return `+${digits.slice(0, -10) || "91"} ${local.slice(0, 5)} ${local.slice(5)}`;
+  }
+  async sendCertificate(mobile10: string, name: string, pdfUrl: string, filename: string): Promise<boolean> {
+    if (!/^[6-9]\d{9}$/.test(mobile10) || !this.certificateReady()) return false;
+    return this.whatsappTemplate(
+      mobile10,
+      this.config.msg91.certificateTemplate as string,
+      { header_1: { type: "document", value: pdfUrl, filename }, body_1: { type: "text", value: name.slice(0, 60) } },
+      this.config.msg91.certificateNumber,
+    );
+  }
+
   // Best-effort WhatsApp notice (status updates). False when not configured or not delivered.
   async sendNotice(mobile10: string | null | undefined, text: string): Promise<boolean> {
     const m = this.config.msg91;
@@ -118,10 +140,11 @@ export class MessagingService {
     return this.whatsappTemplate(mobile10, m.noticeTemplate, { body_1: { type: "text", value: text.slice(0, 1000) } });
   }
 
-  private whatsappTemplate(mobile10: string, name: string, components: Record<string, unknown>): Promise<boolean> {
+  // from: the business number to send from (the certificate number); the general WhatsApp number otherwise.
+  private whatsappTemplate(mobile10: string, name: string, components: Record<string, unknown>, from?: string): Promise<boolean> {
     const m = this.config.msg91;
     return this.post("/whatsapp/whatsapp-outbound-message/bulk/", {
-      integrated_number: m.whatsappNumber,
+      integrated_number: from || m.whatsappNumber,
       content_type: "template",
       payload: {
         messaging_product: "whatsapp",

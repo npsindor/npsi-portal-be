@@ -27,6 +27,7 @@ const MEMBER_FIELDS = [
   "relationship",
   "gender",
   "dob",
+  "anniversaryDate",
   "mobile",
   "email",
   "education",
@@ -47,6 +48,13 @@ const memberPhoto = (value: string | null | undefined, current: string | null = 
   if (!url) return null;
   if (url !== current && !OWN_UPLOAD_URL.test(url)) throw new ApiError(400, PHOTO_NOT_UPLOADED);
   return url;
+};
+
+// An anniversary can't be before the member's own date of birth.
+export const ANNIVERSARY_BEFORE_BIRTH = "The anniversary date can't be before the date of birth.";
+const toIsoDay = (value: Date | null | undefined) => (value ? value.toISOString().slice(0, 10) : null);
+const assertAnniversary = (anniversary: string | null | undefined, dob: string | null | undefined) => {
+  if (anniversary && dob && anniversary < dob.slice(0, 10)) throw new ApiError(400, ANNIVERSARY_BEFORE_BIRTH);
 };
 
 export const MEMBER_ELSEWHERE =
@@ -116,6 +124,7 @@ export class FamilyMembersService {
       input.photoUrl = memberPhoto(input.photoUrl);
       if (educationNotAllowed(input.relationship, input.education)) throw new ApiError(400, EDUCATION_FROM_8TH);
       if (impliesMarried(input.relationship)) input.maritalStatus = "MARRIED";
+      assertAnniversary(input.anniversaryDate, input.dob);
       await this.assertContactsFree(ownFamilyId, input, null);
       input.status = "ACTIVE";
       linkPending = await this.needsConsent(ownFamilyId, input, user);
@@ -181,6 +190,7 @@ export class FamilyMembersService {
         (input.relationship !== undefined && !sameText(input.relationship, member.relationship));
       if (educationTouched && educationNotAllowed(relationship, education)) throw new ApiError(400, EDUCATION_FROM_8TH);
       if (impliesMarried(relationship)) input = { ...input, maritalStatus: "MARRIED" };
+      if (input.anniversaryDate !== undefined) assertAnniversary(input.anniversaryDate, input.dob !== undefined ? input.dob : toIsoDay(member.dob));
       await this.assertContactsFree(ownFamilyId, input, member.id);
       // A changed mobile / email is checked again: someone outside the family has to accept it first.
       const emailChanged = input.email !== undefined && !sameText(input.email, member.email);
@@ -291,6 +301,7 @@ const toCreateData = (input: CreateFamilyMemberDto): Omit<Prisma.FamilyMemberUnc
   relationship: input.relationship,
   gender: input.gender,
   dob: parseDate(input.dob),
+  anniversaryDate: parseDate(input.anniversaryDate),
   mobile: input.mobile,
   email: input.email,
   education: input.education,
@@ -310,6 +321,7 @@ const toUpdateData = (input: UpdateFamilyMemberDto): Prisma.FamilyMemberUnchecke
   relationship: input.relationship,
   gender: input.gender,
   dob: parseDate(input.dob),
+  anniversaryDate: parseDate(input.anniversaryDate),
   mobile: input.mobile,
   email: input.email,
   education: input.education,

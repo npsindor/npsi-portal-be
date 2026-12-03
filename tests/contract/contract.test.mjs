@@ -1367,7 +1367,7 @@ describe("birthday wishes: anyone wishes today's birthdays; the family reads the
       assertError(await send({ recipientMemberId: "Wish Child", senderName: "Amit" }), 400, /only on the day of the birthday/);
       // A public visitor: name required; the IP address is stored, never returned.
       assertError(await send({ senderName: "" }), 400, "Please enter your name.");
-      assertError(await send({ senderName: "Amit", message: "" }), 400, "Please write your birthday message.");
+      assertError(await send({ senderName: "Amit", message: "" }), 400, "Please write your message.");
       const request = rid();
       const visitor = await send(
         { senderName: " Amit  Sharma ", message: "Happy Birthday! Wishing you a wonderful year.", clientRequestId: request },
@@ -1501,6 +1501,55 @@ describe("birthday greetings: the Sangathan's email and SMS, texts edited by the
   });
 });
 
+describe("registration certificates: super admin lists, downloads, emails and shares; a token link serves the PDF", () => {
+  test("certificates for approved families, PDF download, settings, email status, WhatsApp record, token link", async () => {
+    assertError(await api("certificates", [], { token: TOKENS.member }), 403, /.+/);
+    assertError(await api("certificatePdf", ["FAMILY", FAMILY1]), 401, "Authentication required.");
+    const list = (await api("certificates", [], { token: TOKENS.admin })).body;
+    const mine = list.find((row) => row.kind === "FAMILY" && row.number === FAMILY1);
+    assert.ok(mine, JSON.stringify(list.slice(0, 2)));
+    assert.equal(mine.email, "member@test.local");
+    const pdf = await api("certificatePdf", ["FAMILY", FAMILY1], { token: TOKENS.admin })
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => done(null, Buffer.concat(chunks)));
+      });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers["content-type"], "application/pdf");
+    assert.ok(pdf.body.subarray(0, 5).toString() === "%PDF-");
+    assertError(await api("certificatePdf", ["FAMILY", "NPSI-FAM-999999"], { token: TOKENS.admin }), 404, "No approved registration with this number.");
+
+    const settings = (await api("certificateSettings", [], { token: TOKENS.admin })).body;
+    assert.equal(settings.autoEmail, true);
+    assert.equal(settings.signatoryTitle, "संयोजक");
+    assert.equal(settings.whatsappSender, "+91 91798 56878", "certificates go out from the Sangathan's WhatsApp number");
+    const saved = await api("saveCertificateSettings", [], { token: TOKENS.admin }).send({ ...settings, signatoryName: "Test Signatory", autoEmail: false });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual([saved.body.signatoryName, saved.body.autoEmail], ["Test Signatory", false]);
+    const preview = await api("certificatePreview", [], { token: TOKENS.admin }).send({ ...settings, name: "Preview Name" });
+    assert.equal(preview.status, 200);
+    assert.equal(preview.headers["content-type"], "application/pdf");
+
+    const emailed = (await api("certificateEmail", ["FAMILY", FAMILY1], { token: TOKENS.admin })).body;
+    assert.deepEqual([emailed.sent, emailed.to, emailed.detail], [false, "member@test.local", "Email (SMTP) is not set up on the server."]);
+    const api91 = (await api("certificateWhatsapp", ["FAMILY", FAMILY1], { token: TOKENS.admin }).send({})).body;
+    assert.deepEqual([api91.sent, api91.detail], [false, "WhatsApp sending is not set up on the server."]);
+    assert.equal((await api("certificateWhatsapp", ["FAMILY", FAMILY1], { token: TOKENS.admin }).send({ manual: true })).body.sent, true);
+    const after = (await api("certificates", [], { token: TOKENS.admin })).body.find((row) => row.kind === "FAMILY" && row.number === FAMILY1);
+    assert.equal(after.emailStatus, "SKIPPED");
+    assert.ok(after.whatsappAt, "the manual WhatsApp share is recorded");
+
+    const [cert] = await query("SELECT token FROM registration_certificates WHERE kind = 'FAMILY' AND record_id = ?", [FAMILY1]);
+    assert.match(cert.token, /^[0-9a-f]{48}$/);
+    assert.equal((await api("certificateFile", [cert.token])).status, 200, "the token link serves the PDF without a login");
+    assert.equal((await api("certificateFile", ["0".repeat(48)])).status, 404);
+    assert.equal((await api("certificateFile", ["not-a-token"])).status, 404);
+    await query("DELETE FROM certificate_settings");
+  });
+});
+
 describe("audit log: every deletion is recorded; only the super admin reads it", () => {
   test("a member deleting their family member is logged with who, what and a copy of the record", async () => {
     const added = await api("create", ["FamilyMember"], { token: TOKENS.member }).send({
@@ -1590,6 +1639,71 @@ describe("home page: family heads carousel and today's birthdays (registered fam
     } finally {
       await api("update", ["Family", IDS.family1], { token: TOKENS.admin }).send({ showOnHome: true });
       await query("DELETE FROM family_members WHERE id IN ('bd-adult', 'bd-child', 'bd-pending', 'bd-gone', 'bd-copy', 'bd-elsewhere')");
+      await query("UPDATE families SET member_count = (SELECT COUNT(*) FROM family_members WHERE family_id = ?) WHERE family_id = ?", [FAMILY1, FAMILY1]);
+    }
+  });
+  test("Today Anniversary: a couple of one family with today's anniversary is one card (no dates); wishes carry the occasion", async () => {
+    const [today] = await query("SELECT DATE_FORMAT(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+05:30'), '%m-%d') AS md");
+    const date = `2001-${today.md}`;
+    await query(
+      `INSERT INTO family_members (id, family_id, name, relationship, dob, anniversary_date, status, created_at) VALUES
+        ('an-husband', ?, 'Anniv Husband', 'Brother', '1975-01-01', ?, 'ACTIVE', '2026-01-01 00:00:00'),
+        ('an-wife', ?, 'Anniv Wife', 'Sister-in-law', '1978-01-01', ?, 'ACTIVE', '2026-01-02 00:00:00'),
+        ('an-gone', ?, 'Anniv Inactive', 'Son', '1990-01-01', ?, 'INACTIVE', '2026-01-03 00:00:00')`,
+      [FAMILY1, date, FAMILY1, date, FAMILY1, date],
+    );
+    try {
+      const list = await api("homeAnniversaries");
+      assert.equal(list.status, 200);
+      const card = list.body.find((row) => row.id === "an-husband");
+      assert.ok(card, JSON.stringify(list.body));
+      assert.deepEqual([card.name, card.names], ["Anniv Husband & Anniv Wife", ["Anniv Husband", "Anniv Wife"]]);
+      assert.deepEqual(Object.keys(card).sort(), ["id", "name", "names", "partnerPhotoUrl", "photoUrl", "place"]);
+      assert.ok(!list.body.some((row) => row.name.includes("Anniv Inactive")), "an inactive member is not wished");
+      // A family adds or edits a member's anniversary: not in the future, not before the date of birth.
+      const add = (body) =>
+        api("create", ["FamilyMember"], { token: TOKENS.member }).send({
+          familyId: FAMILY1,
+          name: "Anniv Kid",
+          relationship: "Brother",
+          dob: "1990-01-02",
+          ...body,
+        });
+      assertError(await add({ anniversaryDate: "2999-01-01" }), 400, "Enter a valid anniversary date (not in the future).");
+      assertError(await add({ anniversaryDate: "1980-01-01" }), 400, "The anniversary date can't be before the date of birth.");
+      const married = await add({ anniversaryDate: "2015-11-20", maritalStatus: "MARRIED" });
+      assert.equal(married.status, 201, JSON.stringify(married.body));
+      assert.equal(married.body.anniversaryDate, "2015-11-20");
+      const cleared = await api("update", ["FamilyMember", married.body.id], { token: TOKENS.member }).send({ anniversaryDate: "" });
+      assert.equal(cleared.body.anniversaryDate, null);
+      assert.equal((await api("remove", ["FamilyMember", married.body.id], { token: TOKENS.member })).status, 204);
+      const send = (body) =>
+        api("sendBirthdayWish", []).send({
+          recipientMemberId: "an-husband",
+          message: "Happy Anniversary!",
+          clientRequestId: crypto.randomUUID(),
+          senderName: "Amit",
+          ...body,
+        });
+      assertError(await send({}), 400, /only on the day of the birthday/);
+      assertError(await send({ recipientMemberId: "an-wife", occasion: "ANNIVERSARY" }), 400, /only on the day of the anniversary/);
+      assertError(await send({ occasion: "WEDDING" }), 400, /BIRTHDAY or ANNIVERSARY/);
+      const sent = await send({ occasion: "ANNIVERSARY" });
+      assert.equal(sent.status, 201, JSON.stringify(sent.body));
+      assert.deepEqual([sent.body.occasion, sent.body.recipientName], ["ANNIVERSARY", "Anniv Husband & Anniv Wife"]);
+      const admin = await api("birthdayWishes", ["?recipientMemberId=an-husband&occasion=ANNIVERSARY"], { token: TOKENS.admin });
+      assert.deepEqual(
+        admin.body.map((w) => [w.occasion, w.senderName]),
+        [["ANNIVERSARY", "Amit"]],
+      );
+      const mine = await api("myBirthdayWishes", [], { token: TOKENS.member });
+      assert.ok(mine.body.wishes.some((w) => w.occasion === "ANNIVERSARY" && w.recipientMemberId === "an-husband"));
+      await api("update", ["Family", IDS.family1], { token: TOKENS.admin }).send({ showOnHome: false });
+      assert.ok(!(await api("homeAnniversaries")).body.some((row) => row.id === "an-husband"), "a hidden family's couples are not shown");
+    } finally {
+      await api("update", ["Family", IDS.family1], { token: TOKENS.admin }).send({ showOnHome: true });
+      await query("DELETE FROM birthday_wishes WHERE recipient_member_id IN ('an-husband', 'an-wife')");
+      await query("DELETE FROM family_members WHERE id IN ('an-husband', 'an-wife', 'an-gone')");
       await query("UPDATE families SET member_count = (SELECT COUNT(*) FROM family_members WHERE family_id = ?) WHERE family_id = ?", [FAMILY1, FAMILY1]);
     }
   });
@@ -1803,10 +1917,17 @@ describe("reviews (end to end, last: they create families and move members)", ()
       "Remarks are required to reject or ask for a correction.",
     );
     assertError(await api("review", ["Application", "missing"], { token: TOKENS.admin }).send({ decision: "APPROVED" }), 404, "Application not found.");
+    // The applicant ticked "I want to become a blood donor": on approval they join the donor list, name and mobile only.
+    await query(
+      "INSERT INTO users (id, email, full_name, role, is_verified, status) VALUES ('u-applicant', 'applicant@test.local', 'Applicant', 'user', 1, 'active')",
+    );
+    await query("UPDATE applications SET user_id = 'u-applicant', blood_group = 'A+', become_donor = 1 WHERE id = ?", [IDS.application]);
     const res = await api("review", ["Application", IDS.application], { token: TOKENS.admin }).send({ decision: "APPROVED" });
     assert.equal(res.status, 200, JSON.stringify(res.body));
     const { application, family, members } = res.body;
     assert.deepEqual([application.status, application.resultingFamilyId], ["APPROVED", family.familyId]);
+    const [donor] = await query("SELECT blood_group, name, mobile, city, available FROM blood_donors WHERE user_id = 'u-applicant'");
+    assert.deepEqual([donor?.blood_group, donor?.name, donor?.mobile, donor?.city, Number(donor?.available)], ["A+", "Applicant", "9400000001", null, 1]);
     assert.deepEqual([family.status, family.headName, family.memberCount, family.applicationId], ["ACTIVE", "Applicant", 1, "NPSI-APP-2026-000001"]);
     assert.deepEqual(
       members.map((m) => [m.name, m.familyId, m.status]),
@@ -1852,8 +1973,9 @@ describe("reviews (end to end, last: they create families and move members)", ()
     assert.deepEqual([fee.type, fee.amount, fee.paymentStatus, fee.applicant.type], ["Student Registration", 100, "PENDING", "STUDENT"]);
     const verified = await api("reviewRegistrationPayment", [listed.payment.id], { token: TOKENS.admin }).send({ decision: "VERIFIED" });
     assert.equal(verified.status, 200, JSON.stringify(verified.body));
-    // A blood group on the registration puts the student's account on the Blood Donor list when approved.
-    await query("UPDATE student_applications SET user_id = ?, blood_group = 'A-' WHERE id = ?", [IDS.noFamilyUser, created.body.id]);
+    // "I want to become a blood donor" ticked with a blood group: the student joins the Blood Donor list when approved
+    // (name and mobile only). Without the tick nobody is added.
+    await query("UPDATE student_applications SET user_id = ?, blood_group = 'A-', become_donor = 1 WHERE id = ?", [IDS.noFamilyUser, created.body.id]);
     const approved = await api("review", ["StudentApplication", created.body.id], { token: TOKENS.admin }).send({ decision: "APPROVED" });
     try {
       assert.equal(approved.status, 200, JSON.stringify(approved.body));
@@ -2028,6 +2150,39 @@ describe("admin dashboard charts and admin access (roles)", () => {
     assert.equal((await api("removeAdminAccess", [IDS.memberUser], { token: TOKENS.admin })).status, 204);
     assertError(await api("list", ["Application"], { token: TOKENS.member }), 403, "Admin access required.");
   });
+  test('a member given "Ads & home slider" (no villages needed) adds, hides and deletes slides; built-in ads can be hidden', async () => {
+    const slide = { slider: "MEDIA", mediaType: "IMAGE", title: "ad1.jpg", mediaUrl: "/advertising/ad1.jpg", sponsored: true, active: false };
+    assertError(await api("createHomeHighlight", [], { token: TOKENS.member }).send(slide), 403, "Admin access required.");
+    const saved = await api("saveAdminAccess", [IDS.memberUser], { token: TOKENS.admin }).send({
+      areas: ["HOME_HIGHLIGHTS"],
+      allVillages: false,
+      villages: [],
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    let id;
+    try {
+      const created = await api("createHomeHighlight", [], { token: TOKENS.member }).send(slide);
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      id = created.body.id;
+      // The public list leaves the switched-off slide out and names the built-in image as hidden.
+      assert.ok(!(await api("homeHighlights")).body.some((row) => row.id === id));
+      assert.deepEqual((await api("homeHighlightsHiddenMedia")).body.urls, ["/advertising/ad1.jpg"]);
+      // The manager sees it (inactive) like the super admin.
+      assert.ok((await api("homeHighlights", [], { token: TOKENS.member })).body.some((row) => row.id === id));
+      const shown = await api("updateHomeHighlight", [id], { token: TOKENS.member }).send({ active: true });
+      assert.equal(shown.body.active, true);
+      assert.deepEqual((await api("homeHighlightsHiddenMedia")).body.urls, []);
+      // Other admin work stays closed.
+      assertError(await api("list", ["Application"], { token: TOKENS.member }), 403, "Admin access required.");
+      assertError(await api("create", ["Announcement"], { token: TOKENS.member }).send({ title: "x", content: "y" }), 403, "Admin access required.");
+      assert.equal((await api("removeHomeHighlight", [id], { token: TOKENS.member })).status, 204);
+      id = undefined;
+    } finally {
+      if (id) await api("removeHomeHighlight", [id], { token: TOKENS.admin });
+      await api("removeAdminAccess", [IDS.memberUser], { token: TOKENS.admin });
+    }
+    assertError(await api("createHomeHighlight", [], { token: TOKENS.member }).send(slide), 403, "Admin access required.");
+  });
 });
 
 describe("data masking: only the super admin sees full personal details", () => {
@@ -2186,6 +2341,7 @@ describe("member details: marital status (family form, add member) and education
     address: "1 Main Road",
     pincode: "452001",
     nativeVillage: "Borawan",
+    bloodGroup: "O+",
   };
   test("a family member keeps MARRIED / UNMARRIED / SINGLE; anything else is refused", async () => {
     assertError(
@@ -2272,6 +2428,30 @@ describe("member details: marital status (family form, add member) and education
     assert.equal(upload.status, 201, JSON.stringify(upload.body));
     const base = { type: "FAMILY", ...form, screenshotFileId: upload.body.fileId };
     assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "DIVORCED" }), 400, /maritalStatus/);
+    // An account without a mobile (an email sign-up) gives the registration's contact number on the form.
+    await query("UPDATE users SET phone = NULL WHERE id = ?", [IDS.noFamilyUser]);
+    try {
+      assertError(
+        await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "SINGLE" }),
+        400,
+        "Enter your 10-digit mobile number.",
+      );
+      assertError(
+        await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "SINGLE", mobile: "12345" }),
+        400,
+        "Enter your 10-digit mobile number.",
+      );
+    } finally {
+      await query("UPDATE users SET phone = '9100000007' WHERE id = ?", [IDS.noFamilyUser]);
+    }
+    // The new cities are accepted (and a made-up one is refused).
+    assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "SINGLE", city: "Atlantis" }), 400, /city/i);
+    // The blood group is required.
+    assertError(
+      await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "SINGLE", bloodGroup: "" }),
+      400,
+      "Blood group is required.",
+    );
     assertError(
       await api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...base, maritalStatus: "UNMARRIED", bloodGroup: "C+" }),
       400,
@@ -2282,6 +2462,8 @@ describe("member details: marital status (family form, add member) and education
       maritalStatus: "SINGLE",
       education: "ignored for a family",
       bloodGroup: "B+",
+      becomeDonor: true,
+      city: "Pune",
     });
     assert.equal(sent.status, 201, JSON.stringify(sent.body));
     const mine = await api("myRegistrations", [], { token: TOKENS.noFamily });
@@ -2289,8 +2471,10 @@ describe("member details: marital status (family form, add member) and education
     const own = mine.body.registrations.find((row) => row.type === "FAMILY");
     assert.equal(own.form.maritalStatus, "SINGLE");
     assert.equal(own.form.bloodGroup, "B+", "the blood group comes back for a correction");
-    const [row] = await query("SELECT members_data, blood_group FROM applications WHERE user_id = ?", [IDS.noFamilyUser]);
-    assert.equal(row.blood_group, "B+");
+    assert.equal(own.form.becomeDonor, true, "the donor choice comes back too");
+    const [row] = await query("SELECT members_data, blood_group, become_donor, city, state FROM applications WHERE user_id = ?", [IDS.noFamilyUser]);
+    assert.deepEqual([row.blood_group, Number(row.become_donor)], ["B+", 1]);
+    assert.deepEqual([row.city, row.state], ["Pune", "Maharashtra"], "a city outside Madhya Pradesh gets its own state");
     const head = (typeof row.members_data === "string" ? JSON.parse(row.members_data) : row.members_data)[0];
     assert.equal(head.maritalStatus, "SINGLE");
   });

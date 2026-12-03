@@ -12,9 +12,9 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { AdminAreaGuard, AdminAreaRoute, ManagesArea, OptionalAdminScopeGuard } from "../common/admin-access/admin-area.guard.js";
 import { OptionalUser } from "../common/decorators/current-user.decorator.js";
 import { ErrorVo } from "../common/filters/error.vo.js";
-import { AdminGuard, OptionalUserGuard } from "../common/guards/auth.guards.js";
 import type { UserRow } from "../common/session/session.service.js";
 import { CreateHomeHighlightDto, HomeHighlightListQueryDto, UpdateHomeHighlightDto } from "./dto/home-highlights.dto.js";
 import { HomeHighlightsService } from "./home-highlights.service.js";
@@ -27,17 +27,35 @@ export class HomeHighlightsController {
   constructor(private readonly highlights: HomeHighlightsService) {}
 
   @Get()
-  @UseGuards(OptionalUserGuard)
-  @ApiOperation({ summary: "Homepage highlight slides", description: "Public: active slides inside their date window; admins see all." })
+  @UseGuards(OptionalAdminScopeGuard)
+  @ApiOperation({ summary: "Homepage highlight slides", description: "Public: active slides inside their date window; its managers see all." })
   @ApiOkResponse({ type: HomeHighlightVo, isArray: true })
   @ApiBadRequestResponse({ type: ErrorVo, description: "Unknown slider" })
-  list(@Query() query: HomeHighlightListQueryDto, @OptionalUser() user: UserRow | null): Promise<HomeHighlightVo[]> {
-    return this.highlights.list(query, user);
+  list(
+    @Query() query: HomeHighlightListQueryDto,
+    @OptionalUser() user: UserRow | null,
+    @ManagesArea("HOME_HIGHLIGHTS") manager: boolean,
+  ): Promise<HomeHighlightVo[]> {
+    return this.highlights.list(query, user, manager);
+  }
+
+  @Get("hidden-media")
+  @ApiOperation({
+    summary: "Built-in ad images switched off by an admin",
+    description: "Public. Paths under /advertising/ whose slide is inactive or outside its dates; the homepage leaves them out.",
+  })
+  @ApiOkResponse({ schema: { type: "object", properties: { urls: { type: "array", items: { type: "string" } } } } })
+  hiddenMedia(): Promise<{ urls: string[] }> {
+    return this.highlights.hiddenMedia();
   }
 
   @Post()
-  @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "Add a highlight slide (text, image, video or ad)", description: "Admin only." })
+  @UseGuards(AdminAreaGuard)
+  @AdminAreaRoute("HOME_HIGHLIGHTS")
+  @ApiOperation({
+    summary: "Add a highlight slide (text, image, video or ad)",
+    description: 'Super admin, or a member given "Ads & home slider" (Admin → Assign roles).',
+  })
   @ApiCreatedResponse({ type: HomeHighlightVo })
   @ApiBadRequestResponse({ type: ErrorVo })
   @ApiUnauthorizedResponse({ type: ErrorVo })
@@ -47,8 +65,12 @@ export class HomeHighlightsController {
   }
 
   @Patch(":id")
-  @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "Edit, re-order or (de)activate a highlight slide", description: "Admin only." })
+  @UseGuards(AdminAreaGuard)
+  @AdminAreaRoute("HOME_HIGHLIGHTS")
+  @ApiOperation({
+    summary: "Edit, re-order or (de)activate a highlight slide",
+    description: 'Super admin, or a member given "Ads & home slider" (Admin → Assign roles).',
+  })
   @ApiParam({ name: "id", description: "Record id" })
   @ApiOkResponse({ type: HomeHighlightVo })
   @ApiBadRequestResponse({ type: ErrorVo })
@@ -61,8 +83,9 @@ export class HomeHighlightsController {
 
   @Delete(":id")
   @HttpCode(204)
-  @UseGuards(AdminGuard)
-  @ApiOperation({ summary: "Delete a highlight slide", description: "Admin only." })
+  @UseGuards(AdminAreaGuard)
+  @AdminAreaRoute("HOME_HIGHLIGHTS")
+  @ApiOperation({ summary: "Delete a highlight slide", description: 'Super admin, or a member given "Ads & home slider" (Admin → Assign roles).' })
   @ApiParam({ name: "id", description: "Record id" })
   @ApiNoContentResponse({ description: "Deleted (also when the id did not exist)" })
   @ApiUnauthorizedResponse({ type: ErrorVo })

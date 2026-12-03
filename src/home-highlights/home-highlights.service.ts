@@ -40,11 +40,21 @@ export class HomeHighlightsService {
   constructor(private readonly repository: HomeHighlightsRepository) {}
 
   // Public: only active slides inside their date window. Admins see everything.
-  async list(query: HomeHighlightListQueryDto, user: UserRow | null): Promise<HomeHighlightVo[]> {
-    const admin = user?.role === "admin";
+  async list(query: HomeHighlightListQueryDto, user: UserRow | null, manager = user?.role === "admin"): Promise<HomeHighlightVo[]> {
+    const admin = manager;
     const rows = await this.repository.list({ ...(query.slider ? { slider: query.slider } : {}), ...(admin ? {} : { active: true }) });
     const today = indiaToday();
     return rows.map(toHomeHighlightVo).filter((row) => admin || isLive(row, today));
+  }
+
+  // The built-in ad images (the website's /advertising/ folder) run on the homepage by themselves. A slide that uses
+  // one and is switched off (or outside its dates) hides that image: the public list of those image paths.
+  async hiddenMedia(today = indiaToday()): Promise<{ urls: string[] }> {
+    const rows = (await this.repository.list({ slider: "MEDIA" })).map(toHomeHighlightVo);
+    const isFolder = (url: string | null): url is string => Boolean(url?.startsWith("/advertising/"));
+    const live = new Set(rows.filter((row) => isFolder(row.mediaUrl) && row.active && isLive(row, today)).map((row) => row.mediaUrl));
+    const urls = rows.map((row) => row.mediaUrl).filter((url): url is string => isFolder(url) && !live.has(url));
+    return { urls: [...new Set(urls)].sort() };
   }
 
   async create(input: CreateHomeHighlightDto): Promise<HomeHighlightVo> {

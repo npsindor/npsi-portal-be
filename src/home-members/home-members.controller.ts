@@ -23,6 +23,14 @@ export class HomeMembersController {
   birthdays() {
     return this.service.birthdaysToday();
   }
+
+  @Get("anniversaries")
+  @ApiOperation({ summary: "Public: today's marriage anniversaries (India time) of the families shown on the home page; a couple is one card" })
+  @ApiOkResponse({ description: "[{ id, name, names, place, photoUrl, partnerPhotoUrl }] — no dates or years" })
+  @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
+  anniversaries() {
+    return this.service.anniversariesToday();
+  }
 }
 
 @Module({ controllers: [HomeMembersController], providers: [HomeMembersService], exports: [HomeMembersService] })
@@ -30,6 +38,10 @@ export class HomeMembersModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
       .apply(homeListLimiter)
-      .forRoutes({ path: "home-members/family-heads", method: RequestMethod.GET }, { path: "home-members/birthdays", method: RequestMethod.GET });
+      .forRoutes(
+        { path: "home-members/family-heads", method: RequestMethod.GET },
+        { path: "home-members/birthdays", method: RequestMethod.GET },
+        { path: "home-members/anniversaries", method: RequestMethod.GET },
+      );
   }
 }
