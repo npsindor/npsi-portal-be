@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform } from "class-transformer";
 import { IsBoolean, IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { CanonicalVillage } from "../common/utils/villages.js";
 
 const trim = ({ value }: { value: unknown }): unknown => (typeof value === "string" ? value.trim() : value);
 
@@ -43,6 +44,7 @@ export class CreateContactInfoDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(150)
+  @CanonicalVillage()
   nativeVillage!: string;
 
   @ApiPropertyOptional({ default: false })

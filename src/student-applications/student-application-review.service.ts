@@ -1,6 +1,7 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { AuthService } from "../auth/auth.service.js";
 import { addRegistrationDonor } from "../blood-help/registration-donor.js";
+import { CertificatesService } from "../certificates/certificates.service.js";
 import { type AdminScope, OUTSIDE_VILLAGES, SUPER_ADMIN_SCOPE } from "../common/admin-access/admin-scope.js";
 import { type ReviewDto, reviewRemarks } from "../common/dto/review.dto.js";
 import { APPROVAL_EMAIL_IS_FAMILY_LOGIN, bindsToFamily, loginAccount, loginAccountForEmail } from "../common/eligibility/login-account.js";
@@ -35,6 +36,7 @@ export class StudentApplicationReviewService {
     private readonly auth: AuthService,
     private readonly transactions: TransactionsRepository,
     private readonly notifier: ApplicantNotifier,
+    @Optional() private readonly certificates?: CertificatesService,
   ) {}
 
   // Student applications carry no village, so only an admin with access to all villages may decide them.
@@ -112,14 +114,14 @@ export class StudentApplicationReviewService {
         { status: "APPROVED", adminRemarks: remarks ?? undefined, reviewedDate: new Date(), resultingStudentId: student.studentId },
         tx,
       );
-      // The blood group from the registration form puts the student on the Blood Donor list.
-      await addRegistrationDonor(tx, {
-        userId: application.userId,
-        bloodGroup: application.bloodGroup,
-        name: application.studentName,
-        mobile: application.mobile,
-        city: application.city,
-      });
+      // Ticked "I want to become a blood donor": the student joins the Blood Donor list (name and mobile only).
+      if (application.becomeDonor)
+        await addRegistrationDonor(tx, {
+          userId: application.userId,
+          bloodGroup: application.bloodGroup,
+          name: application.studentName,
+          mobile: application.mobile,
+        });
       await this.notifications.create(workflowNotification("studentApproved", student.studentId as string, { studentId: student.studentId }, lang), tx);
       await notify("studentApproved", { studentId: student.studentId });
       return { application: updated as StudentApplication, student };
@@ -134,6 +136,8 @@ export class StudentApplicationReviewService {
         .then(() => this.applications.linkToAccount(application.id, email))
         .catch((error: unknown) => console.error("[approval] invite failed:", error instanceof Error ? error.message : error));
     }
+    // The new student's Registration Certificate by email (and WhatsApp when set up), in the background.
+    if (student?.studentId) void this.certificates?.issueForApproval("STUDENT", student.studentId);
     return { application: toStudentApplicationVo(application), student: student ? toStudentVo(student) : null };
   }
 

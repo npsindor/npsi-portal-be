@@ -12,6 +12,7 @@ export interface ApplicationMember {
   education?: unknown;
   occupation?: unknown;
   maritalStatus?: unknown;
+  anniversaryDate?: unknown;
   address?: unknown;
   photoUrl?: unknown;
 }

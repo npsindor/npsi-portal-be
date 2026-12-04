@@ -9,6 +9,7 @@ import { AuthModule } from "./auth/auth.module.js";
 import { BirthdayGreetingsModule } from "./birthday-greetings/birthday-greetings.controller.js";
 import { BirthdayWishesModule } from "./birthday-wishes/birthday-wishes.module.js";
 import { BloodHelpModule } from "./blood-help/blood-help.controller.js";
+import { CertificatesModule } from "./certificates/certificates.controller.js";
 import { CommonModule } from "./common/common.module.js";
 import { CommunityPostsModule } from "./community-posts/community-posts.module.js";
 import { AppConfigModule } from "./config/config.module.js";
@@ -66,6 +67,7 @@ import { UploadsModule } from "./uploads/uploads.module.js";
     AuditLogsModule,
     HomeMembersModule,
     BirthdayWishesModule,
+    CertificatesModule,
     BirthdayGreetingsModule,
     SagunCardsModule,
     EventMembersModule,

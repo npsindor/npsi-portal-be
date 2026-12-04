@@ -5,6 +5,7 @@ import type { BirthdayWish } from "../../generated/prisma/client.js";
 export class SentBirthdayWishVo {
   @ApiProperty({ type: "string" }) id!: string;
   @ApiProperty({ type: "string" }) recipientName!: string;
+  @ApiProperty({ type: "string", enum: ["BIRTHDAY", "ANNIVERSARY"] }) occasion!: string;
   @ApiProperty({ type: "string" }) senderName!: string;
   @ApiProperty({ type: "string", enum: ["MEMBER", "PUBLIC"] }) senderType!: string;
   @ApiProperty({ type: "string" }) message!: string;
@@ -17,6 +18,7 @@ export class FamilyBirthdayWishVo {
   @ApiProperty({ type: "string" }) recipientMemberId!: string;
   @ApiProperty({ type: "string" }) recipientName!: string;
   @ApiProperty({ type: "string", nullable: true }) recipientMembershipId!: string | null;
+  @ApiProperty({ type: "string", enum: ["BIRTHDAY", "ANNIVERSARY"] }) occasion!: string;
   @ApiProperty({ type: "string" }) senderName!: string;
   @ApiProperty({ type: "string", enum: ["MEMBER", "PUBLIC"] }) senderType!: string;
   @ApiProperty({ type: "string" }) message!: string;
@@ -45,6 +47,7 @@ export class AdminBirthdayWishVo {
   @ApiProperty({ type: "string", nullable: true }) recipientName!: string | null;
   @ApiProperty({ type: "string", nullable: true }) recipientMembershipId!: string | null;
   @ApiProperty({ type: "string", format: "date" }) birthdayDate!: string;
+  @ApiProperty({ type: "string", enum: ["BIRTHDAY", "ANNIVERSARY"] }) occasion!: string;
   @ApiProperty({ type: "string", enum: ["MEMBER", "PUBLIC"] }) senderType!: string;
   @ApiProperty({ type: "string" }) senderName!: string;
   @ApiProperty({ type: "string", nullable: true }) senderUserId!: string | null;
@@ -66,6 +69,7 @@ export const dateOnly = (value: Date): string => value.toISOString().slice(0, 10
 export const toSentWishVo = (row: BirthdayWish, recipientName: string): SentBirthdayWishVo => ({
   id: row.id,
   recipientName,
+  occasion: row.occasion,
   senderName: row.senderName,
   senderType: row.senderType,
   message: row.message,
@@ -77,6 +81,7 @@ export const toFamilyWishVo = (row: WishWithRecipient): FamilyBirthdayWishVo => 
   recipientMemberId: row.recipientMemberId,
   recipientName: row.recipient?.name?.replace(/\s+/g, " ").trim() || "",
   recipientMembershipId: row.recipient?.membershipId ?? null,
+  occasion: row.occasion,
   senderName: row.senderName,
   senderType: row.senderType,
   message: row.message,
@@ -91,6 +96,7 @@ export const toAdminWishVo = (row: WishWithRecipient): AdminBirthdayWishVo => ({
   recipientName: row.recipient?.name?.replace(/\s+/g, " ").trim() || null,
   recipientMembershipId: row.recipient?.membershipId ?? null,
   birthdayDate: dateOnly(row.birthdayDate),
+  occasion: row.occasion,
   senderType: row.senderType,
   senderName: row.senderName,
   senderUserId: row.senderUserId,

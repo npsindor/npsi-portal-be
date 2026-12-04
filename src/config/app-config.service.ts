@@ -26,6 +26,10 @@ export class AppConfigService {
     if (flag === "false") return false;
     return this.appEnv === "production";
   }
+  // The API's public address (links in WhatsApp messages to the certificate PDF), e.g. https://api.npsindore.org.
+  get publicApiUrl(): string | undefined {
+    return this.get("PUBLIC_API_URL")?.replace(/\/$/, "");
+  }
   get frontendUrl(): string {
     return (this.get("FRONTEND_URL") || "http://localhost:5173").replace(/\/+$/, "");
   }
@@ -81,6 +85,11 @@ export class AppConfigService {
       // goes in the variable MSG91_SMS_BIRTHDAY_VAR (default "name").
       smsBirthdayTemplateId: this.get("MSG91_SMS_BIRTHDAY_TEMPLATE_ID"),
       smsBirthdayVar: this.get("MSG91_SMS_BIRTHDAY_VAR") || "name",
+      // WhatsApp template (document header + the member's name) for sending the registration certificate.
+      certificateTemplate: this.get("MSG91_WHATSAPP_CERTIFICATE_TEMPLATE"),
+      // The WhatsApp business number registration certificates are sent from (Sangathan's choice: +91 91798 56878);
+      // it must be an integrated number in MSG91. Digits only, with the country code.
+      certificateNumber: (this.get("MSG91_WHATSAPP_CERTIFICATE_NUMBER") || "919179856878").replace(/\D/g, ""),
     };
   }
   // Payment screenshots hold bank details: kept outside the public uploads folder.

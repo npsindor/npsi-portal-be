@@ -38,8 +38,8 @@ export class CommunityPostsService {
   constructor(private readonly repository: CommunityPostsRepository) {}
 
   // Public: active posts only. Admins see everything.
-  async list(query: CommunityPostListQueryDto, user: UserRow | null): Promise<CommunityPostVo[]> {
-    const admin = user?.role === "admin";
+  async list(query: CommunityPostListQueryDto, user: UserRow | null, manager = user?.role === "admin"): Promise<CommunityPostVo[]> {
+    const admin = manager;
     const rows = await this.repository.list({ ...(query.section ? { section: query.section } : {}), ...(admin ? {} : { active: true }) });
     return rows.map(toCommunityPostVo);
   }

@@ -5,7 +5,35 @@ export const REGISTRATION_TYPES = ["FAMILY", "STUDENT"] as const;
 export type RegistrationType = (typeof REGISTRATION_TYPES)[number];
 export const FEES: Record<RegistrationType, number> = { FAMILY: 500, STUDENT: 100 };
 export const FEE_TYPES: Record<RegistrationType, string> = { FAMILY: "Family Registration", STUDENT: "Student Registration" };
-export const CITIES = ["Indore", "Ujjain", "Dewas", "Other"] as const;
+// Current address cities on the registration form ("Other" = a city not listed). CITY_STATES gives each its state.
+export const CITIES = [
+  "Indore",
+  "Ujjain",
+  "Dewas",
+  "Ratlam",
+  "Mandsaur",
+  "Khandwa",
+  "Dhar",
+  "Burhanpur",
+  "Bhopal",
+  "Pune",
+  "Bangalore",
+  "Mumbai",
+  "Hyderabad",
+  "Noida",
+  "Delhi",
+  "Other",
+] as const;
+export const CITY_STATES: Record<string, string> = {
+  Pune: "Maharashtra",
+  Mumbai: "Maharashtra",
+  Bangalore: "Karnataka",
+  Hyderabad: "Telangana",
+  Noida: "Uttar Pradesh",
+  Delhi: "Delhi",
+};
+// The state of a listed city: Madhya Pradesh unless CITY_STATES says otherwise; null for "Other".
+export const stateOfCity = (city: string): string | null => (city === "Other" ? null : (CITY_STATES[city] ?? "Madhya Pradesh"));
 export const GENDERS = ["Male", "Female", "Other"] as const;
 export const PAYMENT_DECISIONS = ["VERIFIED", "REJECTED", "REFUND_REQUESTED", "REFUND_PROCESSING", "REFUNDED", "REFUND_REJECTED"] as const;
 export type PaymentDecision = (typeof PAYMENT_DECISIONS)[number];
@@ -72,6 +100,8 @@ export interface CompletionInput {
   // null leaves the step out (no WhatsApp / SMS provider, so it could never be done).
   mobileVerified?: boolean | null;
   hasEmail: boolean;
+  // How the account signed up: its other contact is optional (MOBILE → email optional, EMAIL → mobile optional).
+  signedUpWith?: "MOBILE" | "EMAIL" | null;
   hasPhoto: boolean;
   registration: { status: string | null; paymentStatus: string | null } | null;
   approved: boolean;
@@ -83,22 +113,31 @@ export interface CompletionStep {
   done: boolean;
   weight: number;
   link: string;
+  // Not needed for a complete profile: shown as optional, never the "next" step, not counted in the percentage.
+  optional?: boolean;
 }
 
 // "Your profile is 60% complete": what's done and what to do next, in the order a member should do it.
 export const profileCompletion = (input: CompletionInput): { percent: number; steps: CompletionStep[]; next: CompletionStep | null } => {
   const registered = Boolean(input.registration && input.registration.status !== "REJECTED");
   const steps: CompletionStep[] = [
-    ...(input.mobileVerified === null ? [] : [{ key: "mobileVerified", done: input.mobileVerified ?? true, weight: 10, link: "/portal/settings#mobile" }]),
+    ...(input.mobileVerified === null
+      ? []
+      : [{ key: "mobileVerified", done: input.mobileVerified ?? true, weight: 10, link: "/portal/settings#mobile", optional: input.signedUpWith === "EMAIL" }]),
     { key: "registrationSubmitted", done: registered || input.approved, weight: 25, link: "/portal/registration" },
     { key: "paymentVerified", done: input.approved || PAID.includes(input.registration?.paymentStatus || ""), weight: 15, link: "/portal/registration" },
     { key: "approved", done: input.approved, weight: 15, link: "/portal/registration" },
-    { key: "email", done: input.hasEmail, weight: 10, link: "/portal/settings" },
+    { key: "email", done: input.hasEmail, weight: 10, link: "/portal/settings", optional: input.signedUpWith === "MOBILE" },
     { key: "photo", done: input.hasPhoto, weight: 10, link: "/portal/settings" },
     { key: "details", done: input.headDetails, weight: 10, link: input.familyMembers === null ? "/portal" : "/portal/family" },
     ...(input.familyMembers === null ? [] : [{ key: "familyMembers", done: input.familyMembers > 1, weight: 5, link: "/portal/family" }]),
   ];
-  const total = steps.reduce((sum, step) => sum + step.weight, 0);
-  const done = steps.reduce((sum, step) => sum + (step.done ? step.weight : 0), 0);
-  return { percent: Math.round((done / total) * 100), steps, next: steps.find((step) => !step.done) ?? null };
+  const required = steps.filter((step) => !step.optional);
+  const total = required.reduce((sum, step) => sum + step.weight, 0);
+  const done = required.reduce((sum, step) => sum + (step.done ? step.weight : 0), 0);
+  return {
+    percent: Math.round((done / total) * 100),
+    steps: steps.map((step) => ({ ...step, optional: Boolean(step.optional) })),
+    next: required.find((step) => !step.done) ?? null,
+  };
 };

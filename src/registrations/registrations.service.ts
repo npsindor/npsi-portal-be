@@ -15,6 +15,7 @@ import { assertNoMarkup } from "../common/utils/markup.js";
 import { normalizeMobile } from "../common/utils/text.js";
 import { AppConfigService } from "../config/app-config.service.js";
 import { type Db, PrismaService } from "../database/prisma.service.js";
+import { ANNIVERSARY_BEFORE_BIRTH } from "../family-members/family-members.service.js";
 import type { Application, Prisma, StudentApplication, Transaction } from "../generated/prisma/client.js";
 import { AvailabilityService } from "../lookups/availability.service.js";
 import { asLang, type Lang, type NotificationKey, userNotification, workflowNotification } from "../notifications/notification-texts.js";
@@ -38,6 +39,7 @@ import {
   SCHOOL_CLASS_ERROR,
   STUDENT_CITY,
   STUDENT_INDORE_ERROR,
+  stateOfCity,
 } from "./registration.rules.js";
 
 type AnyApplication = { type: "FAMILY"; row: Application } | { type: "STUDENT"; row: StudentApplication };
@@ -49,7 +51,12 @@ export const ALREADY_IN_FAMILY = "Your account already belongs to an active fami
 // Account-first registration: a logged-in (mobile-verified) user submits the short family or student form
 // with proof of the UPI payment; admins verify the payment, then approve the application as before.
 // Submitting a family or student registration needs a mobile proven by a code (an email sign-up verifies it later).
+export const REGISTRATION_MOBILE_REQUIRED = "Enter your 10-digit mobile number.";
 export const MOBILE_VERIFY_FIRST = "Verify your mobile number first: we send a code to it. Then submit the registration.";
+
+// The account's sign-up contact is proven: a mobile verified by a code, or an email (the email sign-up / login code).
+export const hasProvenContact = (user: Pick<UserRow, "phone" | "phoneVerified" | "email">): boolean =>
+  Boolean((user.phone && user.phoneVerified) || user.email);
 
 @Injectable()
 export class RegistrationsService {
@@ -85,10 +92,11 @@ export class RegistrationsService {
   async submit(user: UserRow, dto: RegistrationDto) {
     assertNoMarkup(dto);
     const type = dto.type as RegistrationType;
-    const mobile = this.mobileOf(user);
-    // A new registration needs a mobile proven by a code (an email sign-up verifies it after logging in). A correction
-    // (resubmit) is not held back by this. Skipped while SMS codes aren't set up at all.
-    if (this.messaging.otpConfigured() && !user.phoneVerified) throw new ApiError(400, MOBILE_VERIFY_FIRST);
+    const mobile = this.mobileOf(user, dto.mobile);
+    // An account needs one proven contact, the one it signed up with: a mobile verified by a code, or its email (an
+    // email sign-up is proven by the code sent to it). The other one is optional, so an email sign-up registers
+    // without verifying a mobile. Only an account with neither is asked to verify its mobile first.
+    if (this.messaging.otpConfigured() && !hasProvenContact(user)) throw new ApiError(400, MOBILE_VERIFY_FIRST);
     const dob = this.birthDate(dto.dob, dto.type as RegistrationType);
     if (type === "STUDENT" && dto.city !== STUDENT_CITY) throw new ApiError(400, STUDENT_INDORE_ERROR);
     // A Family Member account can't also become a student: the student needs their own Student Login. (A student who
@@ -170,7 +178,7 @@ export class RegistrationsService {
     const needsPayment = fee?.paymentStatus === "REJECTED" || !fee;
     if (needsPayment && !dto.screenshotFileId) throw new ApiError(400, "Please upload the payment screenshot again.");
     const screenshotFile = dto.screenshotFileId ? await this.files.claim(user.id, dto.screenshotFileId) : null;
-    const mobile = this.mobileOf(user);
+    const mobile = this.mobileOf(user, dto.mobile);
     const dob = this.birthDate(dto.dob, dto.type as RegistrationType);
     const lang = asLang(dto.lang);
     const result = await this.prisma.$transaction(async (tx) => {
@@ -382,6 +390,9 @@ export class RegistrationsService {
       // Without WhatsApp / SMS configured no code can reach a mobile, so the step is left out instead of never finishing.
       mobileVerified: this.messaging.otpConfigured() ? Boolean(user.phone && user.phoneVerified) : null,
       hasEmail: Boolean(user.email),
+      // Signed up (and logged in) with a verified mobile: adding an email is optional. Otherwise (an email sign-up):
+      // verifying a mobile is optional.
+      signedUpWith: user.phone && user.phoneVerified ? "MOBILE" : user.email ? "EMAIL" : null,
       hasPhoto: Boolean(user.photoUrl),
       registration: latest ? { status: latest.row.status, paymentStatus: fee?.paymentStatus ?? null } : null,
       approved: Boolean(family || student),
@@ -426,7 +437,10 @@ export class RegistrationsService {
           gender: head?.gender ?? "",
           dob: head?.dob ?? "",
           maritalStatus: head?.maritalStatus ?? "",
+          anniversaryDate: head?.anniversaryDate ?? "",
           bloodGroup: app.row.bloodGroup ?? "",
+          becomeDonor: app.row.becomeDonor,
+          mobile: app.row.mobile ?? "",
           ...this.formAddress(app.row),
         },
       };
@@ -440,6 +454,8 @@ export class RegistrationsService {
         dob: isoDateOnly(app.row.dob) ?? "",
         education: app.row.educationLevel ?? "",
         bloodGroup: app.row.bloodGroup ?? "",
+        becomeDonor: app.row.becomeDonor,
+        mobile: app.row.mobile ?? "",
         ...this.formAddress(app.row),
       },
     };
@@ -489,9 +505,13 @@ export class RegistrationsService {
     );
   }
 
-  private mobileOf(user: UserRow): string {
-    const mobile = normalizeMobile(user.phone);
-    if (!/^[6-9]\d{9}$/.test(mobile)) throw new ApiError(400, "Add your 10-digit mobile number in your profile before registering.");
+  // The registration's contact mobile: the account's own, else (an email sign-up without one) the number typed on the
+  // form. The form's number is only the registration's contact; the account's login mobile still needs a code.
+  private mobileOf(user: UserRow, typed?: string | null): string {
+    const own = normalizeMobile(user.phone);
+    if (/^[6-9]\d{9}$/.test(own)) return own;
+    const mobile = normalizeMobile(typed);
+    if (!/^[6-9]\d{9}$/.test(mobile)) throw new ApiError(400, REGISTRATION_MOBILE_REQUIRED);
     return mobile;
   }
 
@@ -507,12 +527,14 @@ export class RegistrationsService {
       address: `${dto.address.trim()}, ${dto.area.trim()}`,
       city: dto.city,
       district,
-      state: district ? "Madhya Pradesh" : null,
+      state: stateOfCity(dto.city),
       pincode: dto.pincode,
     };
   }
 
   private familyData(user: UserRow, mobile: string, dto: RegistrationDto, dob: Date) {
+    if (dto.maritalStatus === "MARRIED" && dto.anniversaryDate && dto.anniversaryDate < (isoDateOnly(dob) ?? ""))
+      throw new ApiError(400, ANNIVERSARY_BEFORE_BIRTH);
     const name = `${dto.firstName.trim()} ${dto.lastName.trim()}`;
     const village = dto.nativeVillage.trim();
     return {
@@ -525,9 +547,19 @@ export class RegistrationsService {
       nativePlace: village,
       village,
       membersData: [
-        { name, relationship: "Head", gender: dto.gender, dob: isoDateOnly(dob), mobile, email: user.email ?? "", maritalStatus: dto.maritalStatus ?? "" },
+        {
+          name,
+          relationship: "Head",
+          gender: dto.gender,
+          dob: isoDateOnly(dob),
+          mobile,
+          email: user.email ?? "",
+          maritalStatus: dto.maritalStatus ?? "",
+          anniversaryDate: dto.maritalStatus === "MARRIED" ? (dto.anniversaryDate ?? "") : "",
+        },
       ],
       bloodGroup: dto.bloodGroup || null,
+      becomeDonor: dto.becomeDonor === true,
       submittedDate: new Date(),
       userId: user.id,
     };
@@ -546,6 +578,7 @@ export class RegistrationsService {
       gender: dto.gender,
       educationLevel: dto.education?.trim() || null,
       bloodGroup: dto.bloodGroup || null,
+      becomeDonor: dto.becomeDonor === true,
       ...base,
       // Student records have no village column; the native village is kept with the address.
       address: `${base.address} (${NATIVE_LABEL} ${dto.nativeVillage.trim()})`,

@@ -108,3 +108,46 @@ test("student education: school classes are refused, courses after 12th pass", (
   for (const value of ["B.Tech / B.E. (Computer Science)", "MBBS", "Graduate (Pursuing)", "ITI", "B.Sc.", "", null, undefined])
     assert.equal(isSchoolClass(value), false, String(value));
 });
+
+test("the other contact is optional: signed up with email → mobile optional; with mobile → email optional", () => {
+  const base = { hasPhoto: true, registration: null, approved: false, familyMembers: null, headDetails: true };
+  const byEmail = profileCompletion({ ...base, hasEmail: true, mobileVerified: false, signedUpWith: "EMAIL" });
+  const mobile = byEmail.steps.find((step) => step.key === "mobileVerified");
+  assert.deepEqual([mobile?.optional, mobile?.done], [true, false]);
+  assert.notEqual(byEmail.next?.key, "mobileVerified", "an optional step is never the next step");
+  const byMobile = profileCompletion({ ...base, hasEmail: false, mobileVerified: true, signedUpWith: "MOBILE" });
+  assert.equal(byMobile.steps.find((step) => step.key === "email")?.optional, true);
+  assert.notEqual(byMobile.next?.key, "email");
+  // Optional steps don't count: the same profile is as complete with or without the other contact.
+  assert.equal(byEmail.percent, profileCompletion({ ...base, hasEmail: true, mobileVerified: true, signedUpWith: "EMAIL" }).percent);
+  assert.equal(byMobile.percent, profileCompletion({ ...base, hasEmail: true, mobileVerified: true, signedUpWith: "MOBILE" }).percent);
+  // Without a sign-up contact both stay required.
+  const neither = profileCompletion({ ...base, hasEmail: false, mobileVerified: false, signedUpWith: null });
+  assert.equal(neither.steps.filter((step) => step.optional).length, 0);
+});
+
+test("a proven sign-up contact: a verified mobile or an email", async () => {
+  const { hasProvenContact } = await import("./registrations.service.js");
+  assert.equal(hasProvenContact({ phone: "9876500001", phoneVerified: true, email: null }), true);
+  assert.equal(hasProvenContact({ phone: null, phoneVerified: false, email: "a@b.in" }), true);
+  assert.equal(hasProvenContact({ phone: "9876500001", phoneVerified: false, email: null }), false);
+});
+
+test("current address cities: the new cities are listed and each gets its own state", async () => {
+  const { CITIES, stateOfCity } = await import("./registration.rules.js");
+  for (const city of ["Ratlam", "Mandsaur", "Khandwa", "Dhar", "Burhanpur", "Bhopal", "Pune", "Bangalore", "Mumbai", "Hyderabad", "Noida", "Delhi"])
+    assert.ok((CITIES as readonly string[]).includes(city), city);
+  assert.equal(CITIES.at(-1), "Other", "Other stays last");
+  assert.deepEqual(["Indore", "Ratlam", "Bhopal", "Pune", "Mumbai", "Bangalore", "Hyderabad", "Noida", "Delhi", "Other"].map(stateOfCity), [
+    "Madhya Pradesh",
+    "Madhya Pradesh",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Maharashtra",
+    "Karnataka",
+    "Telangana",
+    "Uttar Pradesh",
+    "Delhi",
+    null,
+  ]);
+});

@@ -1,6 +1,7 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { AuthService } from "../auth/auth.service.js";
 import { addRegistrationDonor } from "../blood-help/registration-donor.js";
+import { CertificatesService } from "../certificates/certificates.service.js";
 import { type AdminScope, OUTSIDE_VILLAGES, SUPER_ADMIN_SCOPE, villageAllowed } from "../common/admin-access/admin-scope.js";
 import { type ReviewDto, reviewRemarks } from "../common/dto/review.dto.js";
 import { ApiError } from "../common/filters/api-error.js";
@@ -41,6 +42,7 @@ export class ApplicationReviewService {
     private readonly transactions: TransactionsRepository,
     private readonly notifier: ApplicantNotifier,
     private readonly students: StudentsRepository,
+    @Optional() private readonly certificates?: CertificatesService,
   ) {}
 
   // scope: the reviewer's admin access (a staff member may only decide registrations from their villages).
@@ -70,14 +72,14 @@ export class ApplicationReviewService {
       const { family, members } = await this.createFamily(application, tx);
       await this.moveStudentIntoFamily(application, family, members, tx);
       if (fee) await this.transactions.update(fee.id, { familyId: family.familyId }, tx);
-      // The blood group from the registration form puts the head on the Blood Donor list.
-      await addRegistrationDonor(tx, {
-        userId: application.userId,
-        bloodGroup: application.bloodGroup,
-        name: application.familyHeadName,
-        mobile: application.mobile,
-        city: application.city,
-      });
+      // Ticked "I want to become a blood donor": the head joins the Blood Donor list (name and mobile only).
+      if (application.becomeDonor)
+        await addRegistrationDonor(tx, {
+          userId: application.userId,
+          bloodGroup: application.bloodGroup,
+          name: application.familyHeadName,
+          mobile: application.mobile,
+        });
       const updated = await this.applications.update(
         id,
         { status: "APPROVED", adminRemarks: remarks ?? undefined, reviewedDate: new Date(), resultingFamilyId: family.familyId },
@@ -97,6 +99,8 @@ export class ApplicationReviewService {
         .then(() => this.applications.linkToAccount(result.application.id, email))
         .catch((error: unknown) => console.error("[approval] invite failed:", error instanceof Error ? error.message : error));
     }
+    // The new member's Registration Certificate by email (and WhatsApp when set up), in the background.
+    if (result.family?.familyId) void this.certificates?.issueForApproval("FAMILY", result.family.familyId);
     return {
       application: toApplicationVo(result.application),
       family: result.family ? toFamilyVo(result.family) : null,
@@ -164,6 +168,8 @@ export class ApplicationReviewService {
         education: text(member.education),
         occupation: text(member.occupation),
         maritalStatus: maritalStatus(member.maritalStatus),
+        // The anniversary only for a married member.
+        anniversaryDate: maritalStatus(member.maritalStatus) === "MARRIED" ? dateOnly(member.anniversaryDate) : null,
         address: text(member.address),
         photoUrl: text(member.photoUrl),
         status: "ACTIVE",

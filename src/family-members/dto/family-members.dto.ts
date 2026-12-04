@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsArray, IsIn, IsOptional, IsString, ValidateNested } from "class-validator";
 import { ListQueryDto, orderValues } from "../../common/dto/list-query.dto.js";
-import { OptionalBirthDate, OptionalChoice, OptionalEmail, OptionalText, RequiredText } from "../../common/validation/fields.js";
+import { OptionalAnniversaryDate, OptionalBirthDate, OptionalChoice, OptionalEmail, OptionalText, RequiredText } from "../../common/validation/fields.js";
 
 export const FAMILY_MEMBER_STATUSES = ["PENDING", "ACTIVE", "INACTIVE"] as const;
 // SINGLE is "not married" like UNMARRIED (Shagun Bandhan stays open to them); only MARRIED closes it.
@@ -23,6 +23,9 @@ export class CreateFamilyMemberDto {
 
   @OptionalBirthDate()
   dob?: string | null;
+
+  @OptionalAnniversaryDate({ description: "Marriage anniversary (married members), YYYY-MM-DD" })
+  anniversaryDate?: string | null;
 
   @OptionalText(255)
   mobile?: string | null;

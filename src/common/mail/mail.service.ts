@@ -14,6 +14,7 @@ export interface MailMessage {
   subject: string;
   html: string;
   text: string;
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 }
 
 // Same behavior as the legacy server/mailer.js: when SMTP is not fully
@@ -38,14 +39,14 @@ export class MailService {
     return Boolean(this.transporter);
   }
 
-  async send({ to, subject, html, text }: MailMessage): Promise<unknown> {
+  async send({ to, subject, html, text, attachments }: MailMessage): Promise<unknown> {
     if (!this.transporter) {
       console.warn(`[mailer] SMTP not configured — skipping email to ${to}: ${subject}`);
       return { skipped: true };
     }
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.transporter.sendMail({ from: this.from, to, subject, html, text });
+        return await this.transporter.sendMail({ from: this.from, to, subject, html, text, ...(attachments?.length ? { attachments } : {}) });
       } catch (error) {
         const delay = this.retryDelaysMs[attempt];
         if (delay === undefined || !isTransient(error)) throw error;

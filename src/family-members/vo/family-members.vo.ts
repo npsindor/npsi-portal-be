@@ -10,6 +10,7 @@ export class FamilyMemberVo {
   @ApiProperty({ type: "string" }) relationship!: string;
   @ApiProperty({ type: "string", nullable: true }) gender!: string | null;
   @ApiProperty({ type: "string", format: "date", nullable: true }) dob!: string | null;
+  @ApiProperty({ type: "string", format: "date", nullable: true, description: "Marriage anniversary" }) anniversaryDate!: string | null;
   @ApiProperty({ type: "string", nullable: true }) mobile!: string | null;
   @ApiProperty({ type: "string", nullable: true }) email!: string | null;
   @ApiProperty({ type: "string", nullable: true }) education!: string | null;
@@ -38,6 +39,7 @@ export const toFamilyMemberVo = (row: FamilyMember): FamilyMemberVo => ({
   relationship: row.relationship,
   gender: row.gender,
   dob: toDateOnly(row.dob),
+  anniversaryDate: toDateOnly(row.anniversaryDate),
   mobile: row.mobile,
   email: row.email,
   education: row.education,

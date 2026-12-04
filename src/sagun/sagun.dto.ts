@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform, Type } from "class-transformer";
 import { Equals, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, MinLength } from "class-validator";
+import { CanonicalVillage } from "../common/utils/villages.js";
 import { REVIEW_STATUSES, SAGUN_STATUSES } from "./sagun.eligibility.js";
 export class SagunSaveDto {
   @ApiProperty({ type: Object }) @IsObject() data!: Record<string, unknown>;
@@ -49,7 +50,7 @@ export class SagunAdminListDto {
   @ApiPropertyOptional({ description: "Name, Family ID, Membership ID or Student ID" }) @IsOptional() @IsString() @MaxLength(150) search?: string;
   @ApiPropertyOptional({ enum: ["GROOM", "BRIDE"] }) @IsOptional() @IsIn(["GROOM", "BRIDE"]) candidateType?: string;
   @ApiPropertyOptional({ enum: SAGUN_STATUSES }) @IsOptional() @IsIn(SAGUN_STATUSES) status?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) village?: string;
+  @CanonicalVillage() @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(150) village?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) education?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) occupation?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(18) @Max(120) minAge?: number;

@@ -55,6 +55,9 @@ model Application {
   membersData       Json?     @map("members_data")
   /// The applicant's blood group from the registration form (optional); on approval they join the Blood Donor list.
   bloodGroup        String?   @map("blood_group") @db.VarChar(3)
+  /// Ticked "I want to become a blood donor" on the registration form: on approval the applicant joins the Blood
+  /// Donor list with their name and mobile only.
+  becomeDonor        Boolean   @default(false) @map("become_donor")
   submittedDate     DateTime? @map("submitted_date") @db.DateTime(0)
   adminRemarks      String?   @map("admin_remarks") @db.Text
   reviewedDate      DateTime? @map("reviewed_date") @db.DateTime(0)
@@ -185,6 +188,8 @@ model FamilyMember {
   relationship       String              @db.VarChar(255)
   gender             String?             @db.VarChar(255)
   dob                DateTime?           @db.Date
+  /// Marriage anniversary (married members; optional): the home page "Today Anniversary" wishes the couple on it.
+  anniversaryDate    DateTime?           @map("anniversary_date") @db.Date
   mobile             String?             @db.VarChar(255)
   mobileDigits       String?             @map("mobile_digits") @db.VarChar(10)
   email              String?             @db.VarChar(255)
@@ -584,6 +589,9 @@ model StudentApplication {
   lang               String?   @db.VarChar(4)
   /// The student's blood group from the registration form (optional); on approval they join the Blood Donor list.
   bloodGroup         String?   @map("blood_group") @db.VarChar(3)
+  /// Ticked "I want to become a blood donor" on the registration form: on approval the applicant joins the Blood
+  /// Donor list with their name and mobile only.
+  becomeDonor        Boolean   @default(false) @map("become_donor")
 
   @@index([mobileDigits], map: "student_applications_mobile_digits_idx")
   @@index([userId], map: "student_applications_user_id_idx")
@@ -1625,6 +1633,8 @@ model BirthdayWish {
   recipientFamilyId String        @map("recipient_family_id") @db.VarChar(64)
   /// The India date of the birthday this wish is for (YYYY-MM-DD), so wishes from different years stay apart.
   birthdayDate      DateTime      @map("birthday_date") @db.Date
+  /// BIRTHDAY or ANNIVERSARY (the home page card the wish was sent from); birthdayDate is that day either way.
+  occasion          String        @default("BIRTHDAY") @db.VarChar(16)
   senderType        String        @map("sender_type") @db.VarChar(16)
   senderName        String        @map("sender_name") @db.VarChar(120)
   senderUserId      String?       @map("sender_user_id") @db.VarChar(64)
@@ -1689,4 +1699,42 @@ model BirthdayGreeting {
   @@unique([memberId, birthdayDate, channel], map: "birthday_greetings_member_day_channel_key")
   @@index([birthdayDate, status], map: "birthday_greetings_day_idx")
   @@map("birthday_greetings")
+}
+
+/// The membership registration certificate of an approved family (head) or student: its number is the family /
+/// student id. Made the first time it is needed (approval, or the admin opening it). token: an unguessable link to the
+/// PDF (WhatsApp document messages need a public link); the admin sees when it was emailed / sent by WhatsApp.
+model RegistrationCertificate {
+  id           String    @id @db.VarChar(64)
+  /// FAMILY or STUDENT
+  kind         String    @db.VarChar(16)
+  /// The family id (NPSI-FAM-…) or student id (NPSI-STU-…) the certificate is for; also its number.
+  recordId     String    @map("record_id") @db.VarChar(64)
+  token        String    @unique(map: "registration_certificates_token_key") @db.VarChar(64)
+  emailedAt    DateTime? @map("emailed_at") @db.DateTime(0)
+  emailedTo    String?   @map("emailed_to") @db.VarChar(255)
+  emailStatus  String?   @map("email_status") @db.VarChar(16)
+  emailDetail  String?   @map("email_detail") @db.VarChar(255)
+  whatsappAt   DateTime? @map("whatsapp_at") @db.DateTime(0)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@unique([kind, recordId], map: "registration_certificates_record_key")
+  @@map("registration_certificates")
+}
+
+/// Admin → Registration Certificates (super admin): the certificate's texts and whether a new member gets it by email.
+model CertificateSettings {
+  id             String   @id @default("default") @db.VarChar(16)
+  autoEmail      Boolean  @default(true) @map("auto_email")
+  certifyLine    String   @map("certify_line") @db.VarChar(200)
+  bodyLine1      String   @map("body_line_1") @db.VarChar(300)
+  bodyLine2      String   @map("body_line_2") @db.VarChar(300)
+  signatoryTitle String   @map("signatory_title") @db.VarChar(120)
+  signatoryName  String?  @map("signatory_name") @db.VarChar(120)
+  updatedById    String?  @map("updated_by_id") @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@map("certificate_settings")
 }

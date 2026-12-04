@@ -1,6 +1,7 @@
 import { ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString } from "class-validator";
 import { ListQueryDto, orderValues } from "../../common/dto/list-query.dto.js";
+import { CanonicalVillage } from "../../common/utils/villages.js";
 import { OptionalChoice, OptionalDate, OptionalEmail, OptionalJson, OptionalText } from "../../common/validation/fields.js";
 import { LANGS, type Lang } from "../../notifications/notification-texts.js";
 
@@ -44,6 +45,7 @@ export class CreateApplicationDto {
   nativePlace?: string | null;
 
   @OptionalText(255)
+  @CanonicalVillage()
   village?: string | null;
 
   @OptionalJson()

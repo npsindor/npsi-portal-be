@@ -103,6 +103,23 @@ export const OptionalBirthDate = (options: FieldOptions = {}): PropertyDecorator
     ValidateBy({ name: "isPastBirthDate", validator: { validate: (value) => isPastBirthDate(value), defaultMessage: () => BIRTH_DATE_ERROR } }),
   );
 
+// A marriage anniversary: YYYY-MM-DD, today or earlier (never in the future), not before 1900.
+export const ANNIVERSARY_DATE_ERROR = "Enter a valid anniversary date (not in the future).";
+export const isAnniversaryDate = (value: unknown, today = indiaDate()): boolean =>
+  typeof value === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+  new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value &&
+  value <= today &&
+  value >= "1900-01-01";
+export const OptionalAnniversaryDate = (options: FieldOptions = {}): PropertyDecorator =>
+  applyDecorators(
+    docs({ type: "string", format: "date", nullable: true, description: "YYYY-MM-DD, today or earlier" }, options),
+    Transform(blankToNull),
+    optional(options),
+    ValidateBy({ name: "isAnniversaryDate", validator: { validate: (value) => isAnniversaryDate(value), defaultMessage: () => ANNIVERSARY_DATE_ERROR } }),
+  );
+
 export const RequiredDate = (message: string, options: FieldOptions = {}): PropertyDecorator =>
   applyDecorators(docs({ type: "string", format: "date-time" }, options, true), Transform(blankToNull), IsDateString({}, { message }));
 

@@ -2,13 +2,13 @@
 // Registrations, Student registrations or Registration payments). They still see names, villages, ids, statuses and
 // relationships to do their work, but never another family's full mobile number, email, address or date of birth.
 // Standard partial masking: enough to recognise a record ("98******10", "ra****@gmail.com"), not to contact or
-// identify the person outside the portal.
+// identify the person outside the portal. A marriage anniversary is masked like a date of birth.
 
 const PHONE_KEYS =
   /^(mobile|phone|contactNumber|alternateMobile|alternatePhone|whatsapp|whatsappNumber|guardianMobile|guardianPhone|mobileDigits|contactDigits|contactPhone|payerMobile)$/i;
 const EMAIL_KEYS = /^(email|guardianEmail|payerEmail|actorEmail)$/i;
 const ADDRESS_KEYS = /^(address|localAddress|permanentAddress|currentAddress|fullAddress|streetAddress)$/i;
-const DOB_KEYS = /^(dob|dateOfBirth|birthDate)$/i;
+const DOB_KEYS = /^(dob|dateOfBirth|birthDate|anniversaryDate)$/i;
 
 export const MASK = "*";
 

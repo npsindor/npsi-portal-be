@@ -134,3 +134,29 @@ test("updates keep unsent fields, re-check the whole slide and 404 for unknown i
   await service.remove(slide.id);
   assert.equal((await service.list({}, admin())).length, 0);
 });
+
+test("a built-in ad image (/advertising/) is hidden while its slide is off or outside its dates; other slides never count", async () => {
+  const { repository } = fakeRepository();
+  const service = new HomeHighlightsService(repository);
+  const make = (title: string, mediaUrl: string, extra: Record<string, unknown> = {}) =>
+    service.create({ slider: "MEDIA", mediaType: "IMAGE", title, mediaUrl, ...extra } as CreateHomeHighlightDto);
+  const off = await make("Ad 1", "/advertising/ad1.jpg");
+  await service.update(off.id, { active: false });
+  await make("Ad 2", "/advertising/ad2.jpg");
+  await make("Ad 3", "/advertising/ad3.jpg", { endDate: "2020-01-01" });
+  const other = await make("Banner", "/uploads/banner.jpg");
+  await service.update(other.id, { active: false });
+  assert.deepEqual((await service.hiddenMedia()).urls, ["/advertising/ad1.jpg", "/advertising/ad3.jpg"]);
+  await service.update(off.id, { active: true });
+  assert.deepEqual((await service.hiddenMedia()).urls, ["/advertising/ad3.jpg"]);
+});
+
+test("a member given the area sees hidden slides like the super admin; everyone else only live ones", async () => {
+  const { repository } = fakeRepository();
+  const service = new HomeHighlightsService(repository);
+  const slide = await service.create({ slider: "TEXT", title: "Hidden" } as CreateHomeHighlightDto);
+  await service.update(slide.id, { active: false });
+  assert.equal((await service.list({}, user())).length, 0);
+  assert.equal((await service.list({}, user(), true)).length, 1);
+  assert.equal((await service.list({}, admin())).length, 1);
+});

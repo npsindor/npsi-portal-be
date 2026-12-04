@@ -60,5 +60,16 @@ describe("AdminAccessService (Admin → Assign roles)", () => {
     await rejectsWith(service.save("missing", access, admin()), 404, "Account not found.");
     await rejectsWith(service.save("u-m", { ...access, areas: [] }, admin()), 400, "Choose at least one admin access.");
     await rejectsWith(service.save("u-m", { ...access, allVillages: false }, admin()), 400, "Choose the villages, or all villages.");
+    // With an approval area, villages are still needed.
+    await rejectsWith(service.save("u-m", { areas: ["HOME_HIGHLIGHTS", "FAMILIES"], allVillages: false, villages: [] }, admin()), 400, /villages/);
+  });
+  test("website content roles (ads & home slider, page content, news, community services) need no villages", async () => {
+    const { service } = build();
+    const saved = await service.save(
+      "u-m",
+      { areas: ["HOME_HIGHLIGHTS", "PAGE_CONTENT", "NEWS", "COMMUNITY_SERVICES"], allVillages: false, villages: [] },
+      admin(),
+    );
+    assert.deepEqual(saved.areas, ["HOME_HIGHLIGHTS", "PAGE_CONTENT", "NEWS", "COMMUNITY_SERVICES"]);
   });
 });

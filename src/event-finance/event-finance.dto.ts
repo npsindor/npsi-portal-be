@@ -14,6 +14,7 @@ import {
   Min,
   ValidateNested,
 } from "class-validator";
+import { CanonicalVillage } from "../common/utils/villages.js";
 
 const text = (max = 255) => [IsString(), MaxLength(max)];
 
@@ -31,7 +32,7 @@ export class EventContributionDto {
   @IsOptional() @IsString() memberId?: string | null;
   @IsString() @MaxLength(255) memberName!: string;
   @IsOptional() @IsString() familyId?: string | null;
-  @IsOptional() @IsString() @MaxLength(255) village?: string | null;
+  @CanonicalVillage() @IsOptional() @IsString() @MaxLength(255) village?: string | null;
   @IsOptional() @IsString() @MaxLength(20) mobile?: string | null;
   @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(9999999999) amount!: number;
   @IsIn(["CASH", "UPI", "BANK_TRANSFER", "CHEQUE", "OTHER"]) paymentMode!: string;
@@ -78,7 +79,7 @@ export class EventRosterDto {
   @IsOptional() @IsString() teamId?: string | null;
   @IsString() @MaxLength(255) memberName!: string;
   @IsOptional() @IsString() @MaxLength(255) fatherName?: string | null;
-  @IsOptional() @IsString() @MaxLength(255) village?: string | null;
+  @CanonicalVillage() @IsOptional() @IsString() @MaxLength(255) village?: string | null;
   @IsOptional() @IsString() @MaxLength(20) mobile?: string | null;
   @IsOptional() @IsString() @MaxLength(255) familyId?: string | null;
   @IsOptional() @IsString() @MaxLength(255) membershipId?: string | null;
@@ -103,7 +104,7 @@ export class RosterImportRowDto {
   @IsOptional() @IsString() memberId?: string | null;
   @IsOptional() @IsString() @MaxLength(255) memberName?: string;
   @IsOptional() @IsString() @MaxLength(255) fatherName?: string;
-  @IsOptional() @IsString() @MaxLength(255) village?: string;
+  @CanonicalVillage() @IsOptional() @IsString() @MaxLength(255) village?: string;
   @IsOptional() @IsString() @MaxLength(20) mobile?: string;
   @IsOptional() @IsString() @MaxLength(255) familyId?: string;
   @IsOptional() @IsString() @MaxLength(255) membershipId?: string;

@@ -7,12 +7,21 @@ import type { HomeMembersService } from "../home-members/home-members.service.js
 import type { MembershipRepository } from "../membership/membership.repository.js";
 import { admin, as, fakeRecaptcha, rejectsWith, user } from "../testing/fakes.js";
 import type { BirthdayWishesRepository } from "./birthday-wishes.repository.js";
-import { BirthdayWishesService, WISH_NAME_REQUIRED, WISH_NOT_TODAY, WISH_REQUEST_REUSED, WISH_TOO_MANY } from "./birthday-wishes.service.js";
+import {
+  BirthdayWishesService,
+  WISH_NAME_REQUIRED,
+  WISH_NOT_ANNIVERSARY,
+  WISH_NOT_TODAY,
+  WISH_REQUEST_REUSED,
+  WISH_TOO_MANY,
+} from "./birthday-wishes.service.js";
 
 const TODAY = [{ id: "m-bday", name: "Drashti Patidar", place: "Borawan", photoUrl: null }];
+const ANNIVERSARIES = [{ id: "m-couple", name: "Ramesh Patidar & Sita Patidar", names: [], place: null, photoUrl: null, partnerPhotoUrl: null }];
 const MEMBERS: Record<string, { familyId: string; name: string }> = {
   "m-bday": { familyId: "NPSI-FAM-000001", name: "Drashti Patidar" },
   "m-other": { familyId: "NPSI-FAM-000002", name: "Other Person" },
+  "m-couple": { familyId: "NPSI-FAM-000003", name: "Ramesh Patidar" },
 };
 let n = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -27,10 +36,11 @@ const build = (recaptchaPasses = true) => {
       const row = rows.find((r) => r.id === id);
       return row ? withRecipient(row) : null;
     }),
-    fromSender: mock.fn(async (memberId: string, date: Date, sender: { userId: string | null; ip: string | null }) =>
+    fromSender: mock.fn(async (memberId: string, date: Date, occasion: string, sender: { userId: string | null; ip: string | null }) =>
       rows.filter(
         (r) =>
           r.recipientMemberId === memberId &&
+          r.occasion === occasion &&
           r.birthdayDate.getTime() === date.getTime() &&
           (sender.userId ? r.senderUserId === sender.userId : !r.senderUserId && r.ipAddress === sender.ip),
       ),
@@ -70,7 +80,7 @@ const build = (recaptchaPasses = true) => {
     auditLog: { create: mock.fn(async ({ data }: { data: unknown }) => audit.push(data)) },
     $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(prisma),
   };
-  const home = { birthdaysToday: mock.fn(async () => TODAY) };
+  const home = { birthdaysToday: mock.fn(async () => TODAY), anniversariesToday: mock.fn(async () => ANNIVERSARIES) };
   const membership = { ownFamilyId: mock.fn(async (u: { id: string } | null) => (u?.id === "u-1" ? "NPSI-FAM-000001" : u ? "NPSI-FAM-000009" : null)) };
   const service = new BirthdayWishesService(
     as<PrismaService>(prisma),
@@ -128,6 +138,25 @@ describe("BirthdayWishesService.create", () => {
     // Another sender is not limited by them.
     assert.equal((await service.create(wish({ message: "Four" }), user({ id: "u-2" }), null)).status, 201);
     await rejectsWith(service.create(wish({ message: "<script>x</script>" }), user({ id: "u-3" }), null), 400, /cannot contain/);
+  });
+  test("anniversary wishes go only to a couple on today's anniversary list, under the couple's name, counted apart from birthdays", async () => {
+    const { service, rows } = build();
+    await rejectsWith(service.create(wish({ recipientMemberId: "m-couple" }), user(), null), 400, WISH_NOT_TODAY);
+    await rejectsWith(service.create(wish({ recipientMemberId: "m-bday", occasion: "ANNIVERSARY" }), user(), null), 400, WISH_NOT_ANNIVERSARY);
+    const { status, wish: sent } = await service.create(
+      wish({ recipientMemberId: "m-couple", occasion: "ANNIVERSARY", message: "Happy Anniversary!" }),
+      user(),
+      null,
+    );
+    assert.deepEqual(
+      [status, sent.occasion, sent.recipientName, rows[0].recipientFamilyId],
+      [201, "ANNIVERSARY", "Ramesh Patidar & Sita Patidar", "NPSI-FAM-000003"],
+    );
+    // The same request id can't be reused for a birthday wish.
+    const first = wish({ recipientMemberId: "m-couple", occasion: "ANNIVERSARY", message: "Again" });
+    await service.create(first, user(), null);
+    await rejectsWith(service.create({ ...first, occasion: "BIRTHDAY" }, user(), null), 409, WISH_REQUEST_REUSED);
+    assert.equal((await service.create(wish({ message: "Happy Birthday!" }), user(), null)).wish.occasion, "BIRTHDAY");
   });
 });
 

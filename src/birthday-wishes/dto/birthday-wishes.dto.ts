@@ -4,6 +4,7 @@ import { IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-
 import { ListQueryDto, orderValues } from "../../common/dto/list-query.dto.js";
 import { OptionalText } from "../../common/validation/fields.js";
 
+export const WISH_OCCASIONS = ["BIRTHDAY", "ANNIVERSARY"] as const;
 export const WISH_SENDER_TYPES = ["MEMBER", "PUBLIC"] as const;
 export const WISH_STATUSES = ["VISIBLE", "HIDDEN"] as const;
 export const WISH_MESSAGE_MAX = 500;
@@ -21,6 +22,15 @@ export class CreateBirthdayWishDto {
   @MaxLength(64)
   recipientMemberId!: string;
 
+  @ApiPropertyOptional({
+    enum: WISH_OCCASIONS,
+    default: "BIRTHDAY",
+    description: "ANNIVERSARY: a card of GET /home-members/anniversaries (recipientMemberId is that card's id)",
+  })
+  @IsOptional()
+  @IsIn(WISH_OCCASIONS, { message: "Choose BIRTHDAY or ANNIVERSARY." })
+  occasion?: (typeof WISH_OCCASIONS)[number];
+
   @ApiPropertyOptional({ description: "Public visitors: the name shown with the wish (2–80 characters). Ignored when logged in." })
   @Transform(trimmed)
   @IsOptional()
@@ -30,8 +40,8 @@ export class CreateBirthdayWishDto {
 
   @ApiProperty({ description: `The wish, 2–${WISH_MESSAGE_MAX} characters` })
   @Transform(trimmedMessage)
-  @IsString({ message: "Please write your birthday message." })
-  @MinLength(2, { message: "Please write your birthday message." })
+  @IsString({ message: "Please write your message." })
+  @MinLength(2, { message: "Please write your message." })
   @MaxLength(WISH_MESSAGE_MAX, { message: `The message can be at most ${WISH_MESSAGE_MAX} characters.` })
   message!: string;
 
@@ -59,6 +69,11 @@ export class BirthdayWishListQueryDto extends ListQueryDto {
   @IsString()
   @MaxLength(64)
   recipientMemberId?: string;
+
+  @ApiPropertyOptional({ enum: WISH_OCCASIONS })
+  @IsOptional()
+  @IsIn(WISH_OCCASIONS)
+  occasion?: (typeof WISH_OCCASIONS)[number];
 
   @ApiPropertyOptional({ enum: WISH_SENDER_TYPES })
   @IsOptional()

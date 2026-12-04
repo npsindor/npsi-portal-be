@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform, Type } from "class-transformer";
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from "class-validator";
+import { CanonicalVillage } from "../common/utils/villages.js";
 
 // Error texts are codes; the frontend shows them in English or Hindi.
 const blankToUndefined = ({ value }: { value: unknown }) =>
@@ -67,6 +68,7 @@ export class EventMemberApplyDto {
   @IsOptional()
   @IsString({ message: "EM_VILLAGE" })
   @MaxLength(255)
+  @CanonicalVillage()
   village?: string;
 
   @ApiPropertyOptional({ example: "Vijay Nagar", description: "Indore area / locality" })
@@ -104,6 +106,7 @@ export class EventMemberApplyDto {
   @IsOptional()
   @IsString()
   @MaxLength(255)
+  @CanonicalVillage()
   villageHi?: string;
 
   @ApiPropertyOptional({ description: "Admins only: role shown on the card, e.g. Coordinator" })
@@ -136,9 +139,15 @@ export class EventMemberUpdateDto {
   @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MinLength(2, { message: "EM_NAME" }) @MaxLength(120) name?: string;
   @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(150) designation?: string | null;
   @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(150) designationHi?: string | null;
-  @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(255) village?: string;
+  @CanonicalVillage() @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(255) village?: string;
   @ApiPropertyOptional({ description: "Name in Hindi" }) @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(255) nameHi?: string;
-  @ApiPropertyOptional({ description: "Village in Hindi" }) @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(255) villageHi?: string;
+  @CanonicalVillage()
+  @ApiPropertyOptional({ description: "Village in Hindi" })
+  @Transform(blankToUndefined)
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  villageHi?: string;
   @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(150) area?: string;
   @ApiPropertyOptional() @Transform(blankToUndefined) @IsOptional() @IsString() @MaxLength(500) photoUrl?: string | null;
   @ApiPropertyOptional({ description: "Move to another section (maps an OTHER request)" })

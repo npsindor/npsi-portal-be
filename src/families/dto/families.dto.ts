@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from "@nestjs/swagger";
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength } from "class-validator";
 import { ListQueryDto, orderValues } from "../../common/dto/list-query.dto.js";
+import { CanonicalVillage } from "../../common/utils/villages.js";
 import { OptionalBoolean, OptionalChoice, OptionalDate, OptionalEmail, OptionalText } from "../../common/validation/fields.js";
 
 export const FAMILY_STATUSES = ["PENDING", "ACTIVE", "SUSPENDED", "DEACTIVATED"] as const;
@@ -34,6 +35,7 @@ export class CreateFamilyDto {
   nativePlace?: string | null;
 
   @OptionalText(255)
+  @CanonicalVillage()
   village?: string | null;
 
   @OptionalText(255)

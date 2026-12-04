@@ -36,6 +36,7 @@ export const HOME_SECTIONS = [
   "familyHeads",
   "getStarted",
   "birthdays",
+  "anniversaries",
   "participation",
   "updates",
   "pillars",
