@@ -1,4 +1,5 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
+import { CertificatesService } from "../certificates/certificates.service.js";
 import { asPortal, assertLoginPortal } from "../common/eligibility/login-account.js";
 import { ApiError } from "../common/filters/api-error.js";
 import type { OkVo } from "../common/filters/error.vo.js";
@@ -56,6 +57,8 @@ export const OTP_INVALID_CODE = "Invalid or expired verification code.";
 export const ADMIN_USE_PASSWORD = 'Administrators log in with their password and the sign-in code. Choose "Login with password".';
 export const NAME_REQUIRED = "Enter your full name.";
 export const EMAIL_TAKEN = "An account with this email already exists.";
+export const EMAIL_REQUIRED = "Enter your email address.";
+export const MOBILE_REQUIRED = "Enter your mobile number.";
 
 export const COMMON_PASSWORD = "This password is too common and easy to guess. Choose a different one.";
 const PASSWORD_RULE = "Password must be at least 8 characters.";
@@ -146,6 +149,8 @@ export class AuthService {
     private readonly config: AppConfigService,
     private readonly mobileOtp: MobileOtpService,
     private readonly emailCodes: EmailCodeService,
+    // Global module; optional so unit tests can leave it out.
+    @Optional() private readonly certificates?: CertificatesService,
   ) {}
 
   // ---- "Login or Sign up" (one screen, as on Flipkart): a code to the mobile or email, then in -------------------------
@@ -206,34 +211,44 @@ export class AuthService {
     return { status: "LOGGED_IN", user: PublicUserVo.from(fresh), account: AccountVo.from(account), accessToken: token };
   }
 
-  // A new number or email after its code: the account is created with the name only, and logged in. An email sign-up
-  // verifies a mobile later (needed before a registration is submitted); a mobile sign-up adds an email later.
-  async signUp(body: SignUpDto): Promise<IssuedSession> {
+  // A new number or email after its code: the account is created with the name and the other contact, and logged in.
+  // Both contacts are required (owner, 2026-12-06); the code to one of them is enough to sign up. The other one is
+  // proven later: a mobile sign-up's email gets its own code at once (the email-change code; the address counts only
+  // once confirmed, so nobody can claim someone else's), an email sign-up's mobile is kept unverified until its code.
+  async signUp(body: SignUpDto): Promise<IssuedSession & { emailCodeSent?: boolean }> {
     const email = String(body?.email || "")
       .trim()
       .toLowerCase();
-    const mobile = email ? null : validMobile(body?.mobile);
+    const rawMobile = String(body?.mobile ?? "").trim();
+    // Which contact the code went to: given by the client, or (older clients) the email when one is sent.
+    const verifiedWith = body?.verifiedWith === "MOBILE" || body?.verifiedWith === "EMAIL" ? body.verifiedWith : email ? "EMAIL" : "MOBILE";
     const fullName = String(body?.fullName || "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 255);
     if (!fullName) throw new ApiError(400, NAME_REQUIRED);
     if (/[<>]/.test(fullName)) throw new ApiError(400, 'The "fullName" field cannot contain < or > characters.');
-    if (email) {
-      if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
-      if (await this.users.findIdByEmail(email)) throw new ApiError(409, EMAIL_TAKEN);
-      await this.emailCodes.consume(email, "LOGIN", body?.verificationToken);
-    } else if (mobile) {
-      if (await this.users.findByMobile(mobile)) throw new ApiError(409, MOBILE_TAKEN);
-      await this.mobileOtp.consume(mobile, "LOGIN", body?.verificationToken);
-    }
+    if (!email) throw new ApiError(400, EMAIL_REQUIRED);
+    if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
+    if (!rawMobile) throw new ApiError(400, MOBILE_REQUIRED);
+    const mobile = validMobile(rawMobile);
+    if (await this.users.findIdByEmail(email)) throw new ApiError(409, EMAIL_TAKEN);
+    if (await this.users.findByMobile(mobile)) throw new ApiError(409, MOBILE_TAKEN);
+    if (verifiedWith === "EMAIL") await this.emailCodes.consume(email, "LOGIN", body?.verificationToken);
+    else await this.mobileOtp.consume(mobile, "LOGIN", body?.verificationToken);
     const id = randomId();
-    await this.users.insertCodeSignup(id, fullName, mobile, email || null);
+    await this.users.insertCodeSignup(id, fullName, mobile, verifiedWith === "EMAIL" ? email : null, verifiedWith === "MOBILE");
+    let emailCodeSent = false;
+    if (verifiedWith === "MOBILE")
+      emailCodeSent = await this.sendEmailChangeCode(id, email).then(
+        () => true,
+        () => false,
+      );
     const token = createToken();
     await this.users.startSession(id, sha256(token));
     const user = (await this.users.findById(id)) as UserRow;
     const account = await this.users.loginAccount(user);
-    return { user: PublicUserVo.from(user), accessToken: token, account: AccountVo.from(account) };
+    return { user: PublicUserVo.from(user), accessToken: token, account: AccountVo.from(account), ...(verifiedWith === "MOBILE" ? { emailCodeSent } : {}) };
   }
 
   // Step 1 of mobile registration / password reset: send a code to the mobile (WhatsApp → SMS → email fallback).
@@ -509,8 +524,15 @@ export class AuthService {
     if (user.passwordHash && !verifyPassword(body?.currentPassword, user.passwordHash)) throw new ApiError(401, "Current password is incorrect.");
     const owner = await this.users.findIdByEmail(email);
     if (owner && owner.id !== user.id) throw new ApiError(409, "An account with this email already exists.");
+    await this.sendEmailChangeCode(user.id, email);
+    return { ok: true, expiresInSeconds: EMAIL_CHANGE_TTL_MS / 1000 };
+  }
+
+  // The code that adds an email to an account (Settings, or right after a mobile sign-up): kept as the pending email
+  // until the code is entered.
+  private async sendEmailChangeCode(userId: string, email: string): Promise<void> {
     const code = generateOtp();
-    await this.users.setPendingEmail(user.id, email, hashOtp(code), new Date(Date.now() + EMAIL_CHANGE_TTL_MS));
+    await this.users.setPendingEmail(userId, email, hashOtp(code), new Date(Date.now() + EMAIL_CHANGE_TTL_MS));
     const html = `<p>Your NPS Indore code to confirm this email for your account / आपके खाते में यह ईमेल जोड़ने का कोड:</p><p style="font-size:28px;font-weight:bold;letter-spacing:6px;">${code}</p><p>Valid for 10 minutes. If you did not ask for this, ignore this email. / 10 मिनट तक मान्य।</p>`;
     const text = `Your NPS Indore email confirmation code is ${code}. Valid for 10 minutes.`;
     if (!this.mail.isConfigured() && this.config.appEnv === "development") console.info(`[dev] email change code for ${email}: ${code}`);
@@ -522,7 +544,6 @@ export class AuthService {
         throw new ApiError(503, "The code could not be emailed. Please try again shortly.");
       }
     }
-    return { ok: true, expiresInSeconds: EMAIL_CHANGE_TTL_MS / 1000 };
   }
 
   // Email change, step 2: the right code moves the account to the new email, signs out every other device and tells
@@ -543,6 +564,8 @@ export class AuthService {
     const owner = await this.users.findIdByEmail(pending);
     if (owner && owner.id !== user.id) throw new ApiError(409, "An account with this email already exists.");
     const updated = await this.users.confirmEmail(user.id, pending, currentToken ? sha256(currentToken) : undefined);
+    // An approved member who had no email gets their registration certificate there now.
+    if (!user.email) void this.certificates?.deliverToAccount(user.id);
     if (user.email) {
       void this.mail
         .send({
@@ -592,7 +615,10 @@ export class AuthService {
       photoUrl = body.photoUrl?.trim() || null;
       if (photoUrl && !OWN_UPLOAD_URL.test(photoUrl)) throw new ApiError(400, "The photo must be an image uploaded to the portal.");
     }
-    return PublicUserVo.from(await this.users.updateProfile(user.id, { fullName, phone, phoneVerified, photoUrl }));
+    const updated = await this.users.updateProfile(user.id, { fullName, phone, phoneVerified, photoUrl });
+    // A mobile number added or proven just now: the registration certificate goes out if it never reached the member.
+    if (phone && (!user.phone || (phoneVerified && !user.phoneVerified))) void this.certificates?.deliverToAccount(user.id);
+    return PublicUserVo.from(updated);
   }
 
   // Without a token there is no session to end; still a 204 for the caller.

@@ -96,12 +96,10 @@ export const isSchoolClass = (value: string | null | undefined): boolean =>
   /^\s*(nursery|lkg|ukg|(class\s*)?\d{1,2}\s*(st|nd|rd|th)?(\b|\s|$)|class\s*\d)/i.test(value ?? "");
 
 export interface CompletionInput {
-  // The account has a mobile number proven with a code sent to it (an admin without a mobile has not);
-  // null leaves the step out (no WhatsApp / SMS provider, so it could never be done).
+  // The account has a mobile number proven with a code sent to it (an admin without a mobile has not). Without a
+  // WhatsApp / SMS provider the caller passes whether a mobile number is on the account at all.
   mobileVerified?: boolean | null;
   hasEmail: boolean;
-  // How the account signed up: its other contact is optional (MOBILE → email optional, EMAIL → mobile optional).
-  signedUpWith?: "MOBILE" | "EMAIL" | null;
   hasPhoto: boolean;
   registration: { status: string | null; paymentStatus: string | null } | null;
   approved: boolean;
@@ -121,13 +119,12 @@ export interface CompletionStep {
 export const profileCompletion = (input: CompletionInput): { percent: number; steps: CompletionStep[]; next: CompletionStep | null } => {
   const registered = Boolean(input.registration && input.registration.status !== "REJECTED");
   const steps: CompletionStep[] = [
-    ...(input.mobileVerified === null
-      ? []
-      : [{ key: "mobileVerified", done: input.mobileVerified ?? true, weight: 10, link: "/portal/settings#mobile", optional: input.signedUpWith === "EMAIL" }]),
+    // Both contacts are required (owner, 2026-12-06): an account that signed up with one adds the other.
+    { key: "mobileVerified", done: input.mobileVerified ?? true, weight: 10, link: "/portal/settings#mobile" },
     { key: "registrationSubmitted", done: registered || input.approved, weight: 25, link: "/portal/registration" },
     { key: "paymentVerified", done: input.approved || PAID.includes(input.registration?.paymentStatus || ""), weight: 15, link: "/portal/registration" },
     { key: "approved", done: input.approved, weight: 15, link: "/portal/registration" },
-    { key: "email", done: input.hasEmail, weight: 10, link: "/portal/settings", optional: input.signedUpWith === "MOBILE" },
+    { key: "email", done: input.hasEmail, weight: 10, link: "/portal/settings#email" },
     { key: "photo", done: input.hasPhoto, weight: 10, link: "/portal/settings" },
     { key: "details", done: input.headDetails, weight: 10, link: input.familyMembers === null ? "/portal" : "/portal/family" },
     ...(input.familyMembers === null ? [] : [{ key: "familyMembers", done: input.familyMembers > 1, weight: 5, link: "/portal/family" }]),

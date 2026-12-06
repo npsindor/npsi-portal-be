@@ -371,8 +371,6 @@ export class RegistrationsService {
   }
 
   private async completion(user: UserRow, own: AnyApplication[], fees: Transaction[]) {
-    const latest = own.find((app) => app.row.status !== "REJECTED") ?? own[0] ?? null;
-    const fee = latest ? fees.find((row) => row.referenceId === latest.row.applicationId) : null;
     const family = await this.prisma.family.findFirst({
       where: { status: "ACTIVE", OR: [{ ownerUserId: user.id }, ...(user.email ? [{ email: user.email }] : [])] },
       select: { familyId: true },
@@ -384,21 +382,113 @@ export class RegistrationsService {
     const members = family?.familyId
       ? await this.prisma.familyMember.findMany({ where: { familyId: family.familyId }, select: { relationship: true, education: true, occupation: true } })
       : [];
+    return this.completionOf(user, own, fees, family, members, student);
+  }
+
+  // The same numbers for the member's own page and the super admin's list.
+  private completionOf(
+    user: Pick<UserRow, "phone" | "phoneVerified" | "email" | "photoUrl">,
+    own: { type: "FAMILY" | "STUDENT"; row: { status: string | null; applicationId: string | null } }[],
+    fees: Pick<Transaction, "referenceId" | "paymentStatus">[],
+    family: { familyId: string | null } | null,
+    members: { relationship: string; education: string | null; occupation: string | null }[],
+    student: { course: string | null; institution: string | null } | null,
+  ) {
+    const latest = own.find((app) => app.row.status !== "REJECTED") ?? own[0] ?? null;
+    const fee = latest ? fees.find((row) => row.referenceId === latest.row.applicationId) : null;
     const head = members.find((member) => member.relationship.toLowerCase() === "head") ?? members[0];
     const isFamily = Boolean(family) || latest?.type === "FAMILY" || (!latest && !student);
     return profileCompletion({
-      // Without WhatsApp / SMS configured no code can reach a mobile, so the step is left out instead of never finishing.
-      mobileVerified: this.messaging.otpConfigured() ? Boolean(user.phone && user.phoneVerified) : null,
+      // Without WhatsApp / SMS configured no code can reach a mobile, so a mobile number on the account is enough.
+      mobileVerified: this.messaging.otpConfigured() ? Boolean(user.phone && user.phoneVerified) : Boolean(user.phone),
       hasEmail: Boolean(user.email),
-      // Signed up (and logged in) with a verified mobile: adding an email is optional. Otherwise (an email sign-up):
-      // verifying a mobile is optional.
-      signedUpWith: user.phone && user.phoneVerified ? "MOBILE" : user.email ? "EMAIL" : null,
       hasPhoto: Boolean(user.photoUrl),
-      registration: latest ? { status: latest.row.status, paymentStatus: fee?.paymentStatus ?? null } : null,
+      registration: latest ? { status: latest.row.status ?? "", paymentStatus: fee?.paymentStatus ?? null } : null,
       approved: Boolean(family || student),
       familyMembers: isFamily ? members.length : null,
       headDetails: isFamily ? Boolean(head?.education && head?.occupation) : Boolean(student?.course && student?.institution),
     });
+  }
+
+  // Super admin: how complete every member account's profile is (family heads and students), lowest first, with what
+  // is missing. Loaded in a few queries for all accounts at once; the numbers are the member's own.
+  async allCompletions() {
+    const [users, families, students, familyApps, studentApps] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { role: { not: "admin" } },
+        select: { id: true, fullName: true, email: true, phone: true, phoneVerified: true, photoUrl: true, status: true, createdAt: true },
+        take: 50000,
+      }),
+      this.prisma.family.findMany({
+        where: { status: "ACTIVE" },
+        select: {
+          familyId: true,
+          familyName: true,
+          headName: true,
+          village: true,
+          nativePlace: true,
+          ownerUserId: true,
+          email: true,
+          members: { select: { relationship: true, education: true, occupation: true } },
+        },
+        take: 50000,
+      }),
+      this.prisma.student.findMany({ select: { userId: true, email: true, course: true, institution: true, studentId: true }, take: 50000 }),
+      this.prisma.application.findMany({
+        where: { userId: { not: null } },
+        select: { userId: true, applicationId: true, status: true, createdAt: true, village: true },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        take: 50000,
+      }),
+      this.prisma.studentApplication.findMany({
+        where: { userId: { not: null } },
+        select: { userId: true, applicationId: true, status: true, createdAt: true },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        take: 50000,
+      }),
+    ]);
+    const appIds = [...familyApps, ...studentApps].map((app) => app.applicationId).filter((id): id is string => Boolean(id));
+    const fees = appIds.length
+      ? await this.prisma.transaction.findMany({
+          where: { referenceId: { in: appIds }, type: { in: ["Family Registration", "Student Registration"] } },
+          select: { referenceId: true, paymentStatus: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        })
+      : [];
+    const lower = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
+    const familyByOwner = new Map(families.filter((f) => f.ownerUserId).map((f) => [f.ownerUserId as string, f]));
+    const familyByEmail = new Map(families.filter((f) => f.email).map((f) => [lower(f.email), f]));
+    const studentByUser = new Map(students.filter((s) => s.userId).map((s) => [s.userId as string, s]));
+    const studentByEmail = new Map(students.filter((s) => s.email).map((s) => [lower(s.email), s]));
+    const appsByUser = new Map<string, { type: "FAMILY" | "STUDENT"; row: { status: string | null; applicationId: string | null; createdAt: Date } }[]>();
+    for (const row of familyApps) appsByUser.set(row.userId as string, [...(appsByUser.get(row.userId as string) ?? []), { type: "FAMILY", row }]);
+    for (const row of studentApps) appsByUser.set(row.userId as string, [...(appsByUser.get(row.userId as string) ?? []), { type: "STUDENT", row }]);
+    return users
+      .map((user) => {
+        const own = (appsByUser.get(user.id) ?? []).sort((a, b) => b.row.createdAt.getTime() - a.row.createdAt.getTime());
+        const family = familyByOwner.get(user.id) ?? (user.email ? familyByEmail.get(lower(user.email)) : undefined) ?? null;
+        const student = studentByUser.get(user.id) ?? (user.email ? studentByEmail.get(lower(user.email)) : undefined) ?? null;
+        const result = this.completionOf(user, own, fees, family, family?.familyId ? family.members : [], student);
+        const latestFamilyApp = familyApps.find((app) => app.userId === user.id);
+        return {
+          userId: user.id,
+          name: user.fullName ?? family?.headName ?? null,
+          email: user.email,
+          phone: user.phone,
+          phoneVerified: Boolean(user.phone && user.phoneVerified),
+          accountStatus: user.status,
+          type: family ? "FAMILY" : student ? "STUDENT" : (own[0]?.type ?? "NONE"),
+          familyId: family?.familyId ?? null,
+          familyName: family?.familyName ?? null,
+          studentId: student?.studentId ?? null,
+          village: family?.village || family?.nativePlace || latestFamilyApp?.village || null,
+          percent: result.percent,
+          missing: result.steps.filter((step) => !step.done).map((step) => step.key),
+          next: result.next?.key ?? null,
+          createdAt: user.createdAt.toISOString(),
+        };
+      })
+      .sort((a, b) => a.percent - b.percent || String(a.name ?? "").localeCompare(String(b.name ?? "")));
   }
 
   private view(app: AnyApplication, fee: Transaction | null) {

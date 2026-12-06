@@ -1018,6 +1018,57 @@
         ]
       }
     },
+    "/api/v1/profile-completions": {
+      "get": {
+        "description": "One row per member account (family heads and students), lowest first: percent, the steps still missing (mobileVerified, email, photo, details, …) and the next one. The same numbers the member sees.",
+        "operationId": "RegistrationsController_allCompletions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProfileCompletionRowVo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the super admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: how complete every member's profile is",
+        "tags": [
+          "registrations"
+        ]
+      }
+    },
     "/api/v1/registration-payments": {
       "get": {
         "operationId": "RegistrationsController_payments",
@@ -2520,6 +2571,7 @@
     },
     "/api/v1/auth/signups": {
       "post": {
+        "description": "The login code proved one contact; a mobile sign-up gets a code at its email at once (emailCodeSent).",
         "operationId": "AuthController_signUp",
         "parameters": [],
         "requestBody": {
@@ -2538,13 +2590,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionVo"
+                  "$ref": "#/components/schemas/SignUpSessionVo"
                 }
               }
             }
           },
           "400": {
-            "description": "Name missing or the mobile verification expired",
+            "description": "Name, email or mobile missing or invalid, or the verification expired",
             "content": {
               "application/json": {
                 "schema": {
@@ -2554,7 +2606,7 @@
             }
           },
           "409": {
-            "description": "The mobile already has an account",
+            "description": "The mobile or email already has an account",
             "content": {
               "application/json": {
                 "schema": {
@@ -2567,7 +2619,7 @@
             "description": "Rate limit exceeded (auth and OTP routes)"
           }
         },
-        "summary": "Login or Sign up, step 3 for a new mobile number: create the account with the name, and log it in",
+        "summary": "Login or Sign up, step 3 for a new number / email: create the account with the name and both contacts, and log it in",
         "tags": [
           "auth"
         ]
@@ -16126,6 +16178,101 @@
           "nativeVillage"
         ]
       },
+      "ProfileCompletionRowVo": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "phoneVerified": {
+            "type": "boolean",
+            "description": "A mobile number proven with a code sent to it"
+          },
+          "accountStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "FAMILY",
+              "STUDENT",
+              "NONE"
+            ],
+            "description": "Approved family head, student, or not approved yet (by the latest application)"
+          },
+          "familyId": {
+            "type": "string",
+            "nullable": true
+          },
+          "familyName": {
+            "type": "string",
+            "nullable": true
+          },
+          "studentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "village": {
+            "type": "string",
+            "nullable": true
+          },
+          "percent": {
+            "type": "number",
+            "example": 80
+          },
+          "missing": {
+            "example": [
+              "email",
+              "photo"
+            ],
+            "description": "Steps not done yet (optional ones included)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "next": {
+            "type": "string",
+            "nullable": true,
+            "example": "email",
+            "description": "The next required step, null when 100%"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "phone",
+          "phoneVerified",
+          "accountStatus",
+          "type",
+          "familyId",
+          "familyName",
+          "studentId",
+          "village",
+          "percent",
+          "missing",
+          "next",
+          "createdAt"
+        ]
+      },
       "PaymentReviewDto": {
         "type": "object",
         "properties": {
@@ -17452,12 +17599,21 @@
         "properties": {
           "mobile": {
             "type": "string",
-            "example": "9876543210"
+            "example": "9876543210",
+            "description": "Required: the mobile number (both contacts are needed)"
           },
           "email": {
             "type": "string",
             "example": "member@example.com",
-            "description": "Instead of the mobile: the email the code went to"
+            "description": "Required: the email address (both contacts are needed)"
+          },
+          "verifiedWith": {
+            "type": "string",
+            "enum": [
+              "MOBILE",
+              "EMAIL"
+            ],
+            "description": "Which contact the login code went to (default: EMAIL when an email is sent). The other one is verified with its own code later."
           },
           "verificationToken": {
             "type": "string",
@@ -17468,6 +17624,29 @@
             "example": "Ram Patidar"
           }
         }
+      },
+      "SignUpSessionVo": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/PublicUserVo"
+          },
+          "account": {
+            "description": "Password and email-code sign-in: the account's portal and status",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AccountVo"
+              }
+            ]
+          },
+          "emailCodeSent": {
+            "type": "boolean",
+            "description": "Mobile sign-up: a code went to the email; confirm it with POST /auth/email-changes/confirmations"
+          }
+        },
+        "required": [
+          "user"
+        ]
       },
       "MobileRegisterDto": {
         "type": "object",

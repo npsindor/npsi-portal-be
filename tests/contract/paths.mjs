@@ -46,6 +46,8 @@ const v1 = {
   declineFamilyInvitation: (id) => ["DELETE", `/api/v1/me/family-invitations/${id}`],
   paymentScreenshot: () => ["POST", "/api/v1/me/payment-screenshots"],
   myRegistrations: () => ["GET", "/api/v1/me/registrations"],
+  myProfileCompletion: () => ["GET", "/api/v1/me/profile-completion"],
+  profileCompletions: () => ["GET", "/api/v1/profile-completions"],
   submitRegistration: () => ["POST", "/api/v1/me/registrations"],
   registrationPayments: (query = "") => ["GET", `/api/v1/registration-payments${query}`],
   auditLogs: (query = "") => ["GET", `/api/v1/audit-logs${query}`],

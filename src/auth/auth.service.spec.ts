@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
+import type { CertificatesService } from "../certificates/certificates.service.js";
 import { hashOtp, hashPassword, sha256 } from "../common/utils/crypto.js";
 import { as, fakeConfig, fakeMail, fakeRecaptcha, flush, rejectsWith, user } from "../testing/fakes.js";
-import { ADMIN_USE_PASSWORD, AuthService, EMAIL_TAKEN, NAME_REQUIRED } from "./auth.service.js";
+import { ADMIN_USE_PASSWORD, AuthService, EMAIL_REQUIRED, EMAIL_TAKEN, MOBILE_REQUIRED, NAME_REQUIRED } from "./auth.service.js";
 import type { EmailCodeService, MobileOtpService } from "./mobile-otp.service.js";
 import type { UsersRepository } from "./users.repository.js";
 
@@ -599,6 +600,35 @@ describe("AuthService password change, me and logout", () => {
   });
 });
 
+describe("AuthService: the registration certificate after a missing contact is added", () => {
+  test("a confirmed first email or a newly proven mobile sends it; an email change or the same proven number doesn't", async () => {
+    const deliver = mock.fn(async (_userId: string) => undefined);
+    const withCertificates = new AuthService(
+      as<UsersRepository>(users),
+      mail.service,
+      recaptcha.service,
+      fakeConfig(),
+      as<MobileOtpService>(mobileOtp),
+      as<EmailCodeService>(emailCodes),
+      as<CertificatesService>({ deliverToAccount: deliver }),
+    );
+    const pending = { pendingEmail: "ram@example.com", pendingEmailCodeHash: hashOtp("123456"), pendingEmailExpiresAt: new Date(Date.now() + 60000) };
+    (users as unknown as { confirmEmail: unknown }).confirmEmail = mock.fn(async () => user({ id: "u-9", email: "ram@example.com" }));
+    await withCertificates.confirmEmailChange(user({ id: "u-9", email: null, ...pending }), { code: "123456" });
+    assert.deepEqual(
+      deliver.mock.calls.map((c) => c.arguments[0]),
+      ["u-9"],
+      "first email: sent",
+    );
+    await withCertificates.confirmEmailChange(user({ id: "u-9", email: "old@example.com", ...pending }), { code: "123456" });
+    assert.equal(deliver.mock.callCount(), 1, "a changed email: not again");
+    await withCertificates.updateMe(user({ id: "u-9", phone: null }), { phone: "9000000077", phoneVerificationToken: "verification-token" });
+    assert.equal(deliver.mock.callCount(), 2, "a mobile added: sent");
+    await withCertificates.updateMe(user({ id: "u-9", phone: "9000000077", phoneVerified: true }), { phone: "9000000077", fullName: "Ram" });
+    assert.equal(deliver.mock.callCount(), 2, "same proven number: nothing");
+  });
+});
+
 describe("AuthService.updateMe", () => {
   const photo = "https://api.npsindore.org/uploads/0b6e2f1a-1111-4c2b-9c3d-123456789abc.png";
   test("updates name, mobile and photo; returns the public user with the photo", async () => {
@@ -799,13 +829,16 @@ describe("AuthService: Login or Sign up (one screen, a code to the mobile or ema
     users.findByEmail.mock.mockImplementation(async () => user({ id: "u-a", role: "admin", email: "admin@example.com" }));
     await rejectsWith(service.verifyLoginCode({ email: "admin@example.com", code: "123456" }), 403, ADMIN_USE_PASSWORD);
   });
-  test("step 3 by email: a new email becomes an account (no mobile yet: verified later), logged in", async () => {
-    users.findById.mock.mockImplementation(async (id: string) => user({ id, email: "new@example.com", phone: null, phoneVerified: false }));
-    const session = await service.signUp({ email: " New@Example.com ", verificationToken: "email-token", fullName: "Nayi Sadasya" });
+  test("step 3 by email: the account gets both contacts; the email is proven, the mobile waits for its own code", async () => {
+    users.findById.mock.mockImplementation(async (id: string) => user({ id, email: "new@example.com", phone: "9876543210", phoneVerified: false }));
+    await rejectsWith(service.signUp({ email: "new@example.com", verificationToken: "email-token", fullName: "Nayi" }), 400, MOBILE_REQUIRED);
+    const session = await service.signUp({ email: " New@Example.com ", mobile: "98765 43210", verificationToken: "email-token", fullName: "Nayi Sadasya" });
     assert.ok(session.accessToken);
-    assert.deepEqual(users.insertCodeSignup.mock.calls[0].arguments.slice(1), ["Nayi Sadasya", null, "new@example.com"]);
+    assert.deepEqual(users.insertCodeSignup.mock.calls[0].arguments.slice(1), ["Nayi Sadasya", "9876543210", "new@example.com", false]);
+    assert.equal(users.setPendingEmail.mock.callCount(), 0, "the email is already proven");
+    assert.equal("emailCodeSent" in session, false);
     users.findIdByEmail.mock.mockImplementation(async () => ({ id: "u-1" }));
-    await rejectsWith(service.signUp({ email: "new@example.com", verificationToken: "email-token", fullName: "X" }), 409, EMAIL_TAKEN);
+    await rejectsWith(service.signUp({ email: "new@example.com", mobile: "9876543210", verificationToken: "email-token", fullName: "X" }), 409, EMAIL_TAKEN);
   });
   test("step 2 keeps the account rules: a disabled account stays out, whatever portal it belongs to", async () => {
     users.findByMobile.mock.mockImplementation(async () => user({ id: "u-1", status: "disabled" }));
@@ -818,17 +851,46 @@ describe("AuthService: Login or Sign up (one screen, a code to the mobile or ema
     users.loginAccount.mock.mockImplementation(async () => ({ type: "STUDENT", status: "ACTIVE", familyId: null, studentId: "S", dual: false }));
     assert.equal((await service.verifyLoginCode({ mobile: "9876543210", code: "123456" })).status, "LOGGED_IN", "no portal to pick");
   });
-  test("step 3: a new number becomes an account with the name only (no email, no password), logged in", async () => {
-    await rejectsWith(service.signUp({ mobile: "9876543210", verificationToken: "verification-token", fullName: "  " }), 400, NAME_REQUIRED);
-    await assert.rejects(service.signUp({ mobile: "9876543210", verificationToken: "nope", fullName: "Ram" }), /expired/);
+  test("step 3 by mobile: both contacts are required; the mobile is proven, the email gets its confirmation code", async () => {
+    await rejectsWith(
+      service.signUp({ mobile: "9876543210", email: "ram@example.com", verificationToken: "verification-token", fullName: "  " }),
+      400,
+      NAME_REQUIRED,
+    );
+    await rejectsWith(
+      service.signUp({ mobile: "9876543210", verificationToken: "verification-token", fullName: "Ram", verifiedWith: "MOBILE" }),
+      400,
+      EMAIL_REQUIRED,
+    );
+    await rejectsWith(
+      service.signUp({ mobile: "9876543210", email: "nope", verificationToken: "verification-token", fullName: "Ram", verifiedWith: "MOBILE" }),
+      400,
+      /valid email/,
+    );
+    await assert.rejects(
+      service.signUp({ mobile: "9876543210", email: "ram@example.com", verificationToken: "nope", fullName: "Ram", verifiedWith: "MOBILE" }),
+      /expired/,
+    );
     assert.equal(users.insertCodeSignup.mock.callCount(), 0, "no account without a valid mobile verification");
     users.findById.mock.mockImplementation(async (id: string) => user({ id, email: null, phone: "9876543210", fullName: "Ram Patidar" }));
-    const session = await service.signUp({ mobile: "9876543210", verificationToken: "verification-token", fullName: " Ram   Patidar " });
+    const session = await service.signUp({
+      mobile: "9876543210",
+      email: " Ram@Example.com ",
+      verifiedWith: "MOBILE",
+      verificationToken: "verification-token",
+      fullName: " Ram   Patidar ",
+    });
     assert.ok(session.accessToken);
-    assert.deepEqual(users.insertCodeSignup.mock.calls[0].arguments.slice(1), ["Ram Patidar", "9876543210", null]);
+    assert.deepEqual(
+      users.insertCodeSignup.mock.calls[0].arguments.slice(1),
+      ["Ram Patidar", "9876543210", null, true],
+      "the email isn't stored until confirmed",
+    );
+    assert.equal(users.setPendingEmail.mock.calls[0].arguments[1], "ram@example.com");
+    assert.equal(session.emailCodeSent, true);
     users.findByMobile.mock.mockImplementation(async () => user({ id: "u-1" }));
     await rejectsWith(
-      service.signUp({ mobile: "9876543210", verificationToken: "verification-token", fullName: "Ram" }),
+      service.signUp({ mobile: "9876543210", email: "x@example.com", verifiedWith: "MOBILE", verificationToken: "verification-token", fullName: "Ram" }),
       409,
       "This mobile number is already registered.",
     );

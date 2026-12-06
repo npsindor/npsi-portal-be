@@ -53,6 +53,7 @@ import {
   PublicUserVo,
   RegistrationVo,
   SessionVo,
+  SignUpSessionVo,
 } from "./vo/auth.vo.js";
 
 @ApiTags("auth")
@@ -140,11 +141,14 @@ export class AuthController {
   }
 
   @Post(R.signUp)
-  @ApiOperation({ summary: "Login or Sign up, step 3 for a new mobile number: create the account with the name, and log it in" })
-  @ApiCreatedResponse({ type: SessionVo })
-  @ApiBadRequestResponse({ type: ErrorVo, description: "Name missing or the mobile verification expired" })
-  @ApiConflictResponse({ type: ErrorVo, description: "The mobile already has an account" })
-  async signUp(@Body() body: SignUpDto, @Res({ passthrough: true }) response: Response): Promise<SessionVo> {
+  @ApiOperation({
+    summary: "Login or Sign up, step 3 for a new number / email: create the account with the name and both contacts, and log it in",
+    description: "The login code proved one contact; a mobile sign-up gets a code at its email at once (emailCodeSent).",
+  })
+  @ApiCreatedResponse({ type: SignUpSessionVo })
+  @ApiBadRequestResponse({ type: ErrorVo, description: "Name, email or mobile missing or invalid, or the verification expired" })
+  @ApiConflictResponse({ type: ErrorVo, description: "The mobile or email already has an account" })
+  async signUp(@Body() body: SignUpDto, @Res({ passthrough: true }) response: Response): Promise<SignUpSessionVo> {
     const { accessToken, ...session } = await this.auth.signUp(body);
     setSessionCookie(response, accessToken, this.secureCookies, session.user?.role);
     return session;

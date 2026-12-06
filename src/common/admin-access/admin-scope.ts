@@ -40,7 +40,7 @@ export async function adminScopeOf(db: Db, user: UserRow | null): Promise<AdminS
   if (!row?.active) return null;
   const areas = strings(row.areas).filter((area): area is AdminArea => (ADMIN_AREAS as readonly string[]).includes(area));
   if (!areas.length) return null;
-  // Read in their correct spelling, so a village saved as "Ghegoan" still matches the "Ghegaon" records.
+  // Read in their correct spelling, so a village saved as "Ghegoan" still matches the "Ghegawa" records.
   return { superAdmin: false, areas, allVillages: row.allVillages, villages: [...new Set(strings(row.villages).map((v) => String(canonicalVillage(v))))] };
 }
 
