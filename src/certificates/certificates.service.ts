@@ -306,6 +306,33 @@ export class CertificatesService {
     }
   }
 
+  // A member added the email or mobile their account was missing: their family / student certificate goes out now if
+  // it never reached them that way (unless the super admin turned automatic sending off). Never fails the caller.
+  async deliverToAccount(userId: string): Promise<void> {
+    try {
+      if (!(await this.settings()).autoEmail) return;
+      const [family, student] = await Promise.all([
+        this.prisma.family.findFirst({ where: { ownerUserId: userId, status: "ACTIVE", familyId: { not: null } }, select: { familyId: true } }),
+        this.prisma.student.findFirst({
+          where: { userId, status: { in: ["ACTIVE", "Active", "APPROVED"] }, studentId: { not: null } },
+          select: { studentId: true },
+        }),
+      ]);
+      const records: [CertificateKind, string | null | undefined][] = [
+        ["FAMILY", family?.familyId],
+        ["STUDENT", student?.studentId],
+      ];
+      for (const [kind, number] of records) {
+        if (!number) continue;
+        const cert = await this.record(kind, number);
+        if (cert.emailStatus !== "SENT") await this.email(kind, number);
+        if (!cert.whatsappAt) await this.whatsapp(kind, number).catch(() => undefined);
+      }
+    } catch (error) {
+      console.error("[certificates] delivery after a contact change failed:", error instanceof Error ? error.message : error);
+    }
+  }
+
   // WhatsApp: through the API when set up (document message with the PDF link); otherwise the admin page shares it by
   // hand and calls this with manual=true just to record when.
   async whatsapp(kind: CertificateKind, number: string, manual = false): Promise<{ sent: boolean; detail: string | null }> {

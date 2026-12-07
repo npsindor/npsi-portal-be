@@ -71,6 +71,12 @@ export class SessionVo {
 // What the service hands the controller: the session plus its token, which the controller puts in the cookie.
 export type IssuedSession = SessionVo & { accessToken: string };
 
+// POST /auth/signups: the session, and for a mobile sign-up whether the code to confirm the email was sent.
+export class SignUpSessionVo extends SessionVo {
+  @ApiProperty({ required: false, description: "Mobile sign-up: a code went to the email; confirm it with POST /auth/email-changes/confirmations" })
+  emailCodeSent?: boolean;
+}
+
 export class InvitationVo {
   @ApiProperty({ example: true }) ok: true;
   @ApiProperty({ example: "new.member@example.com" }) username: string;

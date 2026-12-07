@@ -94,13 +94,6 @@ test("the mobile step is done only for a proven mobile number (not an admin with
   const base = { hasEmail: true, hasPhoto: false, registration: null, approved: false, familyMembers: null, headDetails: false };
   assert.equal(profileCompletion({ ...base, mobileVerified: false }).steps[0].done, false);
   assert.equal(profileCompletion({ ...base, mobileVerified: true }).steps[0].done, true);
-  // No WhatsApp / SMS provider: the step can't be done, so it isn't asked for.
-  const noProvider = profileCompletion({ ...base, mobileVerified: null });
-  assert.equal(
-    noProvider.steps.some((step) => step.key === "mobileVerified"),
-    false,
-  );
-  assert.notEqual(noProvider.next?.key, "mobileVerified");
 });
 
 test("student education: school classes are refused, courses after 12th pass", () => {
@@ -109,21 +102,18 @@ test("student education: school classes are refused, courses after 12th pass", (
     assert.equal(isSchoolClass(value), false, String(value));
 });
 
-test("the other contact is optional: signed up with email → mobile optional; with mobile → email optional", () => {
-  const base = { hasPhoto: true, registration: null, approved: false, familyMembers: null, headDetails: true };
-  const byEmail = profileCompletion({ ...base, hasEmail: true, mobileVerified: false, signedUpWith: "EMAIL" });
-  const mobile = byEmail.steps.find((step) => step.key === "mobileVerified");
-  assert.deepEqual([mobile?.optional, mobile?.done], [true, false]);
-  assert.notEqual(byEmail.next?.key, "mobileVerified", "an optional step is never the next step");
-  const byMobile = profileCompletion({ ...base, hasEmail: false, mobileVerified: true, signedUpWith: "MOBILE" });
-  assert.equal(byMobile.steps.find((step) => step.key === "email")?.optional, true);
-  assert.notEqual(byMobile.next?.key, "email");
-  // Optional steps don't count: the same profile is as complete with or without the other contact.
-  assert.equal(byEmail.percent, profileCompletion({ ...base, hasEmail: true, mobileVerified: true, signedUpWith: "EMAIL" }).percent);
-  assert.equal(byMobile.percent, profileCompletion({ ...base, hasEmail: true, mobileVerified: true, signedUpWith: "MOBILE" }).percent);
-  // Without a sign-up contact both stay required.
-  const neither = profileCompletion({ ...base, hasEmail: false, mobileVerified: false, signedUpWith: null });
-  assert.equal(neither.steps.filter((step) => step.optional).length, 0);
+test("both contacts are required: a mobile sign-up adds an email, an email sign-up adds a mobile, before 100%", () => {
+  const base = { hasPhoto: true, registration: null, approved: true, familyMembers: 3, headDetails: true };
+  const full = profileCompletion({ ...base, hasEmail: true, mobileVerified: true });
+  assert.equal(full.percent, 100);
+  const noEmail = profileCompletion({ ...base, hasEmail: false, mobileVerified: true });
+  assert.ok(noEmail.percent < 100);
+  assert.equal(noEmail.next?.key, "email");
+  assert.equal(noEmail.next?.link, "/portal/settings#email");
+  const noMobile = profileCompletion({ ...base, hasEmail: true, mobileVerified: false });
+  assert.ok(noMobile.percent < 100);
+  assert.equal(noMobile.next?.key, "mobileVerified");
+  assert.equal(full.steps.filter((step) => step.optional).length, 0);
 });
 
 test("a proven sign-up contact: a verified mobile or an email", async () => {

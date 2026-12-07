@@ -134,8 +134,14 @@ export class LoginCodeCheckDto {
 }
 
 export class SignUpDto {
-  @ApiPropertyOptional({ example: "9876543210" }) @IsOptional() mobile?: string;
-  @ApiPropertyOptional({ example: "member@example.com", description: "Instead of the mobile: the email the code went to" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({ example: "9876543210", description: "Required: the mobile number (both contacts are needed)" }) @IsOptional() mobile?: string;
+  @ApiPropertyOptional({ example: "member@example.com", description: "Required: the email address (both contacts are needed)" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({
+    enum: ["MOBILE", "EMAIL"],
+    description: "Which contact the login code went to (default: EMAIL when an email is sent). The other one is verified with its own code later.",
+  })
+  @IsOptional()
+  verifiedWith?: "MOBILE" | "EMAIL";
   @ApiPropertyOptional({ description: "verificationToken from POST /auth/login-codes/verifications (status NEW_ACCOUNT)" })
   @IsOptional()
   verificationToken?: string;

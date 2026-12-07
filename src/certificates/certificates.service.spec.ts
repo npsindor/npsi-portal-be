@@ -202,4 +202,34 @@ describe("CertificatesService", () => {
     assert.equal(logged.mock.callCount(), 1);
     logged.mock.restore();
   });
+
+  test("a member adds a missing contact: the certificate goes out if it never reached them; never twice, never when off", async () => {
+    const ok = build();
+    const findFirst = ok.prisma.family.findFirst;
+    ok.prisma.family.findFirst = mock.fn(async (args: { where: { ownerUserId?: string; familyId?: unknown } }) =>
+      args.where.ownerUserId === "u-owner" ? { familyId: FAMILY.familyId } : findFirst(args as never),
+    ) as never;
+    (ok.prisma as unknown as { student: { findFirst: unknown } }).student.findFirst = mock.fn(async () => null);
+    await ok.service.deliverToAccount("u-owner");
+    assert.equal(ok.send.mock.callCount(), 1, "emailed");
+    assert.equal(ok.sendCertificate.mock.callCount(), 1, "and sent on WhatsApp");
+    await ok.service.deliverToAccount("u-owner");
+    assert.deepEqual([ok.send.mock.callCount(), ok.sendCertificate.mock.callCount()], [1, 1], "already delivered: nothing again");
+    await ok.service.deliverToAccount("someone-else");
+    assert.equal(ok.send.mock.callCount(), 1, "no approved record: nothing");
+
+    const off = build();
+    await off.service.saveSettings({ autoEmail: false, certifyLine: "a", bodyLine1: "b", bodyLine2: "c", signatoryTitle: "d", signatoryName: "" }, admin());
+    await off.service.deliverToAccount("u-owner");
+    assert.equal(off.send.mock.callCount(), 0);
+
+    const broken = build();
+    broken.prisma.certificateSettings.findUnique = mock.fn(async () => {
+      throw new Error("db down");
+    });
+    const logged = mock.method(console, "error", () => {});
+    await broken.service.deliverToAccount("u-owner");
+    assert.equal(logged.mock.callCount(), 1, "logged, never thrown");
+    logged.mock.restore();
+  });
 });

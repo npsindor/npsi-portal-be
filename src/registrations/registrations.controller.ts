@@ -52,6 +52,7 @@ import { TransactionVo } from "../transactions/vo/transactions.vo.js";
 import { PaymentEditDto, PaymentReviewDto, RegistrationDto, RegistrationPaymentsQueryDto } from "./dto/registrations.dto.js";
 import { MAX_SCREENSHOT_BYTES, PaymentFilesService } from "./payment-files.service.js";
 import { RegistrationsService } from "./registrations.service.js";
+import { ProfileCompletionRowVo } from "./vo/profile-completion.vo.js";
 
 const SCREENSHOT_PATH = "me/payment-screenshots";
 
@@ -107,6 +108,19 @@ export class RegistrationsController {
   @ApiOkResponse({ description: "{ percent, steps, next }" })
   completion(@CurrentUser() user: UserRow) {
     return this.service.completionFor(user);
+  }
+
+  @Get("profile-completions")
+  @UseGuards(AdminGuard)
+  @ApiOperation({
+    summary: "Super admin: how complete every member's profile is",
+    description:
+      "One row per member account (family heads and students), lowest first: percent, the steps still missing (mobileVerified, email, photo, details, …) and the next one. The same numbers the member sees.",
+  })
+  @ApiOkResponse({ type: ProfileCompletionRowVo, isArray: true })
+  @ApiForbiddenResponse({ type: ErrorVo, description: "Not the super admin" })
+  allCompletions() {
+    return this.service.allCompletions();
   }
 
   @Get("registration-payments")
