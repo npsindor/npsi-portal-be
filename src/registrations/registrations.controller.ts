@@ -36,6 +36,7 @@ import {
 import type { Response } from "express";
 import { memoryStorage } from "multer";
 import { ApplicationsModule } from "../applications/applications.module.js";
+import { AuthModule } from "../auth/auth.module.js";
 import { AdminAreaGuard, AdminAreaRoute, CurrentAdminScope } from "../common/admin-access/admin-area.guard.js";
 import { type AdminScope } from "../common/admin-access/admin-scope.js";
 import { CurrentUser } from "../common/decorators/current-user.decorator.js";
@@ -194,7 +195,7 @@ export class RegistrationsController {
 }
 
 @Module({
-  imports: [ApplicationsModule, StudentApplicationsModule, TransactionsModule, NotificationsModule, LookupsModule],
+  imports: [ApplicationsModule, StudentApplicationsModule, TransactionsModule, NotificationsModule, LookupsModule, AuthModule],
   controllers: [RegistrationsController],
   providers: [RegistrationsService, PaymentFilesService],
 })

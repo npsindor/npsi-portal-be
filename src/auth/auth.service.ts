@@ -57,6 +57,10 @@ export const OTP_INVALID_CODE = "Invalid or expired verification code.";
 export const ADMIN_USE_PASSWORD = 'Administrators log in with their password and the sign-in code. Choose "Login with password".';
 export const NAME_REQUIRED = "Enter your full name.";
 export const EMAIL_TAKEN = "An account with this email already exists.";
+// Register as a Family / Student (owner, 2026-12-07): a mobile or email that already has an account is told at once,
+// on the first screen, before any code is sent.
+export const REGISTER_MOBILE_TAKEN = "This mobile number is already registered. Log in with it to continue.";
+export const REGISTER_EMAIL_TAKEN = "This email address is already registered. Log in with it to continue.";
 export const EMAIL_REQUIRED = "Enter your email address.";
 export const MOBILE_REQUIRED = "Enter your mobile number.";
 
@@ -163,6 +167,7 @@ export class AuthService {
     const email = String(body?.email || "")
       .trim()
       .toLowerCase();
+    if (email && body?.mobile) return this.requestBothLoginCodes(validMobile(body.mobile), email);
     if (email) {
       if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
       const user = await this.users.findByEmail(email);
@@ -177,15 +182,50 @@ export class AuthService {
     return { ok: true, ...(await this.mobileOtp.send(mobile, "LOGIN")) };
   }
 
+  // Register as a Family / Student (owner, 2026-12-07): the mobile and the email are given together and each gets its own
+  // code; either code then signs up. A mobile or email that already has an account is refused here (409), so the
+  // person logs in with it instead. One that could not be sent is skipped while the other went.
+  private async requestBothLoginCodes(mobile: string, email: string): Promise<LoginCodeVo> {
+    if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
+    const [byMobile, byEmail] = await Promise.all([this.users.findByMobile(mobile), this.users.findByEmail(email)]);
+    if (byMobile?.role === "admin" || byEmail?.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
+    if (byMobile) throw new ApiError(409, REGISTER_MOBILE_TAKEN);
+    if (byEmail || (await this.users.findIdByEmail(email))) throw new ApiError(409, REGISTER_EMAIL_TAKEN);
+    const [toMobile, toEmail] = await Promise.allSettled([this.mobileOtp.send(mobile, "LOGIN"), this.emailCodes.send(email, "LOGIN")]);
+    if (toMobile.status === "rejected" && toEmail.status === "rejected") throw toMobile.reason;
+    const sentTo: ("MOBILE" | "EMAIL")[] = [];
+    if (toMobile.status === "fulfilled") sentTo.push("MOBILE");
+    if (toEmail.status === "fulfilled") sentTo.push("EMAIL");
+    const first = toMobile.status === "fulfilled" ? toMobile.value : toEmail.status === "fulfilled" ? toEmail.value : null;
+    return { ok: true, ...(first as { channel: string; expiresInSeconds: number }), sentTo };
+  }
+
   async verifyLoginCode(body: LoginCodeCheckDto): Promise<LoginCodeResult> {
     const code = String(body?.code || "").trim();
     const email = String(body?.email || "")
       .trim()
       .toLowerCase();
+    if (email && body?.mobile) {
+      // Both codes were sent: the mobile's is checked first, then the email's (a wrong code counts a try on each).
+      const mobile = validMobile(body.mobile);
+      try {
+        return await this.verifyLoginCode({ mobile, code });
+      } catch (mobileError) {
+        // Only a code problem (wrong, expired, too many tries, checker down) moves on to the email's code.
+        const status = (error: unknown) => (error as { getStatus?: () => number })?.getStatus?.();
+        if (![400, 429, 503].includes(status(mobileError) ?? 0)) throw mobileError;
+        try {
+          return await this.verifyLoginCode({ email, code });
+        } catch (emailError) {
+          if (![400, 429, 503].includes(status(emailError) ?? 0)) throw emailError;
+          throw mobileError;
+        }
+      }
+    }
     if (email) {
       const verificationToken = await this.emailCodes.verify(email, "LOGIN", code);
       const existing = await this.users.findByEmail(email);
-      if (!existing) return { status: "NEW_ACCOUNT", verificationToken };
+      if (!existing) return { status: "NEW_ACCOUNT", verificationToken, verifiedWith: "EMAIL" };
       if (existing.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
       await this.emailCodes.consume(email, "LOGIN", verificationToken);
       return this.startCodeSession(existing, true);
@@ -193,7 +233,7 @@ export class AuthService {
     const mobile = validMobile(body?.mobile);
     const verificationToken = await this.mobileOtp.verify(mobile, "LOGIN", code);
     const existing = await this.users.findByMobile(mobile);
-    if (!existing) return { status: "NEW_ACCOUNT", verificationToken };
+    if (!existing) return { status: "NEW_ACCOUNT", verificationToken, verifiedWith: "MOBILE" };
     if (existing.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
     await this.mobileOtp.consume(mobile, "LOGIN", verificationToken);
     return this.startCodeSession(existing, false);
@@ -211,16 +251,16 @@ export class AuthService {
     return { status: "LOGGED_IN", user: PublicUserVo.from(fresh), account: AccountVo.from(account), accessToken: token };
   }
 
-  // A new number or email after its code: the account is created with the name and the other contact, and logged in.
-  // Both contacts are required (owner, 2026-12-06); the code to one of them is enough to sign up. The other one is
-  // proven later: a mobile sign-up's email gets its own code at once (the email-change code; the address counts only
-  // once confirmed, so nobody can claim someone else's), an email sign-up's mobile is kept unverified until its code.
+  // A new number or email after its code: the account is created with the name, and logged in (the original Login or
+  // Sign up, owner 2026-12-07). Both contacts are asked on the first Family / Student registration instead. A client may
+  // still send the other contact: a mobile sign-up's email then gets its own code (the email-change code; the address
+  // counts only once confirmed, so nobody can claim someone else's), an email sign-up's mobile stays unverified.
   async signUp(body: SignUpDto): Promise<IssuedSession & { emailCodeSent?: boolean }> {
     const email = String(body?.email || "")
       .trim()
       .toLowerCase();
     const rawMobile = String(body?.mobile ?? "").trim();
-    // Which contact the code went to: given by the client, or (older clients) the email when one is sent.
+    // Which contact the code went to: given by the client, or the email when one is sent.
     const verifiedWith = body?.verifiedWith === "MOBILE" || body?.verifiedWith === "EMAIL" ? body.verifiedWith : email ? "EMAIL" : "MOBILE";
     const fullName = String(body?.fullName || "")
       .replace(/\s+/g, " ")
@@ -228,27 +268,47 @@ export class AuthService {
       .slice(0, 255);
     if (!fullName) throw new ApiError(400, NAME_REQUIRED);
     if (/[<>]/.test(fullName)) throw new ApiError(400, 'The "fullName" field cannot contain < or > characters.');
-    if (!email) throw new ApiError(400, EMAIL_REQUIRED);
-    if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
-    if (!rawMobile) throw new ApiError(400, MOBILE_REQUIRED);
-    const mobile = validMobile(rawMobile);
-    if (await this.users.findIdByEmail(email)) throw new ApiError(409, EMAIL_TAKEN);
-    if (await this.users.findByMobile(mobile)) throw new ApiError(409, MOBILE_TAKEN);
+    if (verifiedWith === "EMAIL" && !email) throw new ApiError(400, EMAIL_REQUIRED);
+    if (email && !EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
+    if (verifiedWith === "MOBILE" && !rawMobile) throw new ApiError(400, MOBILE_REQUIRED);
+    const mobile = rawMobile ? validMobile(rawMobile) : null;
+    if (email && (await this.users.findIdByEmail(email))) throw new ApiError(409, EMAIL_TAKEN);
+    if (mobile && (await this.users.findByMobile(mobile))) throw new ApiError(409, MOBILE_TAKEN);
     if (verifiedWith === "EMAIL") await this.emailCodes.consume(email, "LOGIN", body?.verificationToken);
-    else await this.mobileOtp.consume(mobile, "LOGIN", body?.verificationToken);
+    else await this.mobileOtp.consume(mobile as string, "LOGIN", body?.verificationToken);
     const id = randomId();
     await this.users.insertCodeSignup(id, fullName, mobile, verifiedWith === "EMAIL" ? email : null, verifiedWith === "MOBILE");
-    let emailCodeSent = false;
-    if (verifiedWith === "MOBILE")
-      emailCodeSent = await this.sendEmailChangeCode(id, email).then(
-        () => true,
-        () => false,
-      );
+    const emailToConfirm = verifiedWith === "MOBILE" && email ? email : null;
+    const emailCodeSent = emailToConfirm
+      ? await this.sendEmailChangeCode(id, emailToConfirm).then(
+          () => true,
+          () => false,
+        )
+      : false;
     const token = createToken();
     await this.users.startSession(id, sha256(token));
     const user = (await this.users.findById(id)) as UserRow;
     const account = await this.users.loginAccount(user);
-    return { user: PublicUserVo.from(user), accessToken: token, account: AccountVo.from(account), ...(verifiedWith === "MOBILE" ? { emailCodeSent } : {}) };
+    return { user: PublicUserVo.from(user), accessToken: token, account: AccountVo.from(account), ...(emailToConfirm ? { emailCodeSent } : {}) };
+  }
+
+  // The first Family / Student registration of an account without an email: the email typed on the form gets the
+  // confirmation code (the same as Settings → Email). It becomes the account's email only once the code is entered.
+  async startEmailConfirmation(user: UserRow, rawEmail: string): Promise<boolean> {
+    const email = rawEmail.trim().toLowerCase();
+    if (user.email || !EMAIL_PATTERN.test(email)) return false;
+    const owner = await this.users.findIdByEmail(email);
+    if (owner && owner.id !== user.id) return false;
+    return this.sendEmailChangeCode(user.id, email).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  // Whether another account already uses this email (the registration form checks it before saving).
+  async emailUsedByOther(user: UserRow, rawEmail: string): Promise<boolean> {
+    const owner = await this.users.findIdByEmail(rawEmail.trim().toLowerCase());
+    return Boolean(owner && owner.id !== user.id);
   }
 
   // Step 1 of mobile registration / password reset: send a code to the mobile (WhatsApp → SMS → email fallback).

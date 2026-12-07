@@ -123,13 +123,18 @@ export class MobileRegisterDto {
 // "Login or Sign up": a mobile number (default) or an email (existing accounts).
 export class LoginCodeDto {
   @ApiPropertyOptional({ example: "9876543210", description: "The mobile number; leave out when using email" }) @IsOptional() mobile?: string;
-  @ApiPropertyOptional({ example: "member@example.com", description: "Instead of the mobile: an existing account's email" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({
+    example: "member@example.com",
+    description: "Instead of the mobile: an email. With the mobile too (Register as a Family / Student), a code goes to each.",
+  })
+  @IsOptional()
+  email?: string;
   @ApiPropertyOptional({ description: "Google reCAPTCHA v3 token" }) @IsOptional() recaptchaToken?: string;
 }
 
 export class LoginCodeCheckDto {
   @ApiPropertyOptional({ example: "9876543210" }) @IsOptional() mobile?: string;
-  @ApiPropertyOptional({ example: "member@example.com" }) @IsOptional() email?: string;
+  @ApiPropertyOptional({ example: "member@example.com", description: "With the mobile too: the code may be either one's" }) @IsOptional() email?: string;
   @ApiPropertyOptional({ example: "123456" }) @IsOptional() code?: string;
 }
 

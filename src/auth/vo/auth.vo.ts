@@ -108,6 +108,13 @@ export class LoginCodeVo {
   @ApiProperty({ example: true }) ok: true;
   @ApiProperty({ enum: ["WHATSAPP", "SMS", "EMAIL", "DEV"], description: "Where the code was sent" }) channel: string;
   @ApiProperty({ example: 600 }) expiresInSeconds: number;
+  @ApiProperty({
+    required: false,
+    enum: ["MOBILE", "EMAIL"],
+    isArray: true,
+    description: "Both mobile and email asked for: where a code went (each has its own code)",
+  })
+  sentTo?: ("MOBILE" | "EMAIL")[];
 }
 
 // The code was right: an existing account is logged in (session cookie set), or a new mobile number may create one.
@@ -117,5 +124,7 @@ export class LoginCodeResultVo {
   @ApiProperty({ type: AccountVo, required: false }) account?: AccountVo;
   @ApiProperty({ required: false, description: "NEW_ACCOUNT: send it to POST /auth/signups with the name (valid 15 minutes)" })
   verificationToken?: string;
+  @ApiProperty({ required: false, enum: ["MOBILE", "EMAIL"], description: "Which contact's code was entered (send it to POST /auth/signups)" })
+  verifiedWith?: "MOBILE" | "EMAIL";
 }
 export type LoginCodeResult = LoginCodeResultVo & { accessToken?: string };
