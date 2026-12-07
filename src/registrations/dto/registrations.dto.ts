@@ -42,6 +42,12 @@ export class RegistrationDto {
   @OptionalText(16, { description: "The contact mobile for this registration when the account has none (an email sign-up); 10 digits" })
   mobile?: string | null;
 
+  @OptionalText(255, {
+    description:
+      "The contact email for this registration when the account has none (a mobile sign-up). Required then; it gets a confirmation code and becomes the account email once confirmed",
+  })
+  email?: string | null;
+
   @OptionalBoolean({ description: '"I want to become a blood donor": on approval the applicant joins the Blood Donor list (name and mobile only)' })
   becomeDonor?: boolean | null;
 

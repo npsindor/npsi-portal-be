@@ -2669,15 +2669,14 @@ describe("security findings (final5 report)", () => {
     assert.equal(known.status, 200, JSON.stringify(known.body));
     assert.deepEqual([known.body.status, known.body.user.email], ["LOGGED_IN", "nofamily@test.local"]);
     assert.match(String(known.headers["set-cookie"]), /npsi_session=/);
-    // A new number: the code proves it; the name and the email (both contacts are required) create the account and log
-    // it in. The email waits as the pending email until its own code confirms it.
+    // A new number: the code proves it; the name creates the account and logs it in (an email is asked on the first
+    // registration). A client that sends an email too: it waits as the pending email until its own code confirms it.
     await codeFor("9100000099");
     const fresh = await api("loginCodeVerify").send({ mobile: "9100000099", code: "246810" });
     assert.deepEqual([fresh.status, fresh.body.status, fresh.body.user], [200, "NEW_ACCOUNT", undefined], JSON.stringify(fresh.body));
     assert.equal(fresh.headers["set-cookie"], undefined, "not logged in before the account exists");
     const signUp = (body) => api("signUp").send({ mobile: "9100000099", verifiedWith: "MOBILE", verificationToken: fresh.body.verificationToken, ...body });
     assertError(await signUp({ email: "new99@test.local", fullName: " " }), 400, "Enter your full name.");
-    assertError(await signUp({ fullName: "New Member" }), 400, "Enter your email address.");
     assertError(await signUp({ email: "nofamily@test.local", fullName: "New Member" }), 409, "An account with this email already exists.");
     const created = await signUp({ email: " New99@Test.Local ", fullName: " New  Member " });
     assert.equal(created.status, 201, JSON.stringify(created.body));
@@ -2703,7 +2702,7 @@ describe("security findings (final5 report)", () => {
     await query("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE phone = '9100000099')");
     await query("DELETE FROM users WHERE phone = '9100000099'");
   });
-  test("Login or Sign up by email: an existing account logs in, a new email signs up with its mobile (verified later); administrators use the password", async () => {
+  test("Login or Sign up by email: an existing account logs in, a new email signs up with its name; administrators use the password", async () => {
     const hash = (value) => createHash("sha256").update(value).digest("hex");
     // No mail server here: the code an inbox would get is put in place directly.
     const codeFor = (email) =>
@@ -2718,20 +2717,13 @@ describe("security findings (final5 report)", () => {
     await codeFor("brand.new@test.local");
     const fresh = await api("loginCodeVerify").send({ email: "brand.new@test.local", code: "135790" });
     assert.deepEqual([fresh.body.status, fresh.headers["set-cookie"]], ["NEW_ACCOUNT", undefined], JSON.stringify(fresh.body));
-    assertError(
-      await api("signUp").send({ email: "brand.new@test.local", verificationToken: fresh.body.verificationToken, fullName: "Brand New" }),
-      400,
-      "Enter your mobile number.",
-    );
-    const created = await api("signUp").send({
-      email: "brand.new@test.local",
-      mobile: "+91 91000 00098",
-      verifiedWith: "EMAIL",
-      verificationToken: fresh.body.verificationToken,
-      fullName: "Brand New",
-    });
+    // The name is enough (the mobile is asked on the first registration).
+    const created = await api("signUp").send({ email: "brand.new@test.local", verificationToken: fresh.body.verificationToken, fullName: "Brand New" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
-    assert.deepEqual([created.body.user.email, created.body.user.phone, created.body.user.phoneVerified], ["brand.new@test.local", "9100000098", false]);
+    assert.deepEqual(
+      [created.body.user.email, created.body.user.phone ?? null, Boolean(created.body.user.phoneVerified)],
+      ["brand.new@test.local", null, false],
+    );
     assertError(
       await api("signUp").send({ email: "brand.new@test.local", mobile: "9100000097", verificationToken: fresh.body.verificationToken, fullName: "Again" }),
       409,
@@ -2840,5 +2832,197 @@ describe("family member rules: married relationships and education by relationsh
     });
     assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
     for (const id of [son.body.id, brother.body.id]) await api("remove", ["FamilyMember", id], { token: TOKENS.member });
+  });
+});
+
+describe("first registration asks for both contacts (owner, 2026-12-07)", () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64");
+  const hash = (value) => createHash("sha256").update(value).digest("hex");
+  test("a mobile sign-up (name only) gives its email on the registration form; it is confirmed with a code", async () => {
+    const mobile = "9100000096";
+    await query(
+      "INSERT INTO otp_challenges (id, mobile_digits, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'SMS', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+      [mobile, hash("246810")],
+    );
+    const fresh = await api("loginCodeVerify").send({ mobile, code: "246810" });
+    const created = await api("signUp").send({ mobile, verificationToken: fresh.body.verificationToken, fullName: "Both Contacts" });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.user.email, null, "the name is enough to sign up");
+    const token = String(created.headers["set-cookie"])
+      .split(";")[0]
+      .replace(/^npsi_session=/, "");
+    try {
+      const upload = await api("paymentScreenshot", [], { token }).attach("file", png, { filename: "pay.png", contentType: "image/png" });
+      assert.equal(upload.status, 201, JSON.stringify(upload.body));
+      const base = {
+        type: "FAMILY",
+        firstName: "Both",
+        lastName: "Contacts",
+        gender: "Male",
+        dob: "1990-04-05",
+        maritalStatus: "SINGLE",
+        city: "Indore",
+        area: "Rau",
+        address: "1 Main Road",
+        pincode: "452001",
+        nativeVillage: "Borawan",
+        bloodGroup: "O+",
+        screenshotFileId: upload.body.fileId,
+      };
+      const submit = (body) => api("submitRegistration", [], { token }).send({ ...base, ...body });
+      assertError(await submit({}), 400, "Enter your email address.");
+      assertError(await submit({ email: "not-an-email" }), 400, "Enter a valid email address.");
+      assertError(await submit({ email: "Member@Test.Local" }), 409, /already used by another account/);
+      const sent = await submit({ email: " Both.Contacts@Test.Local " });
+      assert.equal(sent.status, 201, JSON.stringify(sent.body));
+      assert.deepEqual([sent.body.emailToConfirm, typeof sent.body.emailCodeSent], ["both.contacts@test.local", "boolean"]);
+      assert.equal(sent.body.form.email, "both.contacts@test.local");
+      const [user] = await query("SELECT id, email, pending_email FROM users WHERE phone = ?", [mobile]);
+      assert.deepEqual([user.email, user.pending_email], [null, "both.contacts@test.local"], "the account email waits for its code");
+      const [app] = await query("SELECT email, mobile FROM applications WHERE user_id = ?", [user.id]);
+      assert.deepEqual([app.email, app.mobile], ["both.contacts@test.local", mobile]);
+      await query("UPDATE users SET pending_email_code_hash = ? WHERE id = ?", [hash("445566"), user.id]);
+      const confirmed = await api("emailChangeConfirm", [], { token }).send({ code: "445566" });
+      assert.deepEqual([confirmed.status, confirmed.body.email], [200, "both.contacts@test.local"], JSON.stringify(confirmed.body));
+    } finally {
+      const [user] = await query("SELECT id FROM users WHERE phone = ?", [mobile]);
+      if (user) {
+        await query("DELETE FROM transactions WHERE reference_id IN (SELECT application_id FROM applications WHERE user_id = ?)", [user.id]);
+        await query("DELETE FROM notifications WHERE recipient_user_id = ?", [user.id]);
+        await query("DELETE FROM applications WHERE user_id = ?", [user.id]);
+        await query("DELETE FROM sessions WHERE user_id = ?", [user.id]);
+        await query("DELETE FROM users WHERE id = ?", [user.id]);
+      }
+    }
+  });
+  test("an email sign-up keeps its email: the form only asks for the mobile", async () => {
+    const email = "email.first@test.local";
+    await query(
+      "INSERT INTO otp_challenges (id, email, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'EMAIL', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+      [email, hash("135790")],
+    );
+    const fresh = await api("loginCodeVerify").send({ email, code: "135790" });
+    const created = await api("signUp").send({ email, verificationToken: fresh.body.verificationToken, fullName: "Email First" });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const token = String(created.headers["set-cookie"])
+      .split(";")[0]
+      .replace(/^npsi_session=/, "");
+    try {
+      const upload = await api("paymentScreenshot", [], { token }).attach("file", png, { filename: "pay.png", contentType: "image/png" });
+      const base = {
+        type: "STUDENT",
+        firstName: "Email",
+        lastName: "First",
+        gender: "Female",
+        dob: "2004-01-02",
+        education: "B.Com",
+        city: "Indore",
+        area: "Rau",
+        address: "2 Main Road",
+        pincode: "452001",
+        nativeVillage: "Borawan",
+        bloodGroup: "A+",
+        screenshotFileId: upload.body.fileId,
+      };
+      assertError(await api("submitRegistration", [], { token }).send(base), 400, "Enter your 10-digit mobile number.");
+      const sent = await api("submitRegistration", [], { token }).send({ ...base, mobile: "9100000095", email: "ignored@test.local" });
+      assert.equal(sent.status, 201, JSON.stringify(sent.body));
+      assert.deepEqual([sent.body.form.email, sent.body.form.mobile], [email, "9100000095"], "the account's own email is used");
+      assert.equal("emailToConfirm" in sent.body, false);
+    } finally {
+      const [user] = await query("SELECT id FROM users WHERE email = ?", [email]);
+      if (user) {
+        await query("DELETE FROM transactions WHERE reference_id IN (SELECT application_id FROM student_applications WHERE user_id = ?)", [user.id]);
+        await query("DELETE FROM notifications WHERE recipient_user_id = ?", [user.id]);
+        await query("DELETE FROM student_applications WHERE user_id = ?", [user.id]);
+        await query("DELETE FROM sessions WHERE user_id = ?", [user.id]);
+        await query("DELETE FROM users WHERE id = ?", [user.id]);
+      }
+    }
+  });
+});
+
+describe("Register: a code to the mobile and one to the email, either one works (owner, 2026-12-07)", () => {
+  const hash = (value) => createHash("sha256").update(value).digest("hex");
+  const challenges = async (mobile, email) => {
+    await query(
+      "INSERT INTO otp_challenges (id, mobile_digits, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'SMS', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+      [mobile, hash("111222")],
+    );
+    await query(
+      "INSERT INTO otp_challenges (id, email, purpose, code_hash, channel, attempts, expires_at, created_at) VALUES (UUID(), ?, 'LOGIN', ?, 'EMAIL', 0, DATE_ADD(NOW(), INTERVAL 10 MINUTE), NOW())",
+      [email, hash("333444")],
+    );
+  };
+  const cleanUp = async (mobile, email) => {
+    for (const user of await query("SELECT id FROM users WHERE phone = ? OR email = ?", [mobile, email])) {
+      await query("DELETE FROM sessions WHERE user_id = ?", [user.id]);
+      await query("DELETE FROM users WHERE id = ?", [user.id]);
+    }
+    await query("DELETE FROM otp_challenges WHERE mobile_digits = ? OR email = ?", [mobile, email]);
+  };
+  test("a mobile or email that already has an account is told on the first screen (409), and no code is sent", async () => {
+    const [mobile, email] = ["9100000092", "both.codes.taken@test.local"];
+    await cleanUp(mobile, email);
+    try {
+      await query(
+        "INSERT INTO users (id, full_name, phone, phone_verified, role, created_at, updated_at) VALUES (UUID(), 'Taken Mobile', ?, 1, 'user', NOW(), NOW())",
+        [mobile],
+      );
+      assertError(
+        await api("loginCode").send({ mobile, email: "someone.new@test.local" }),
+        409,
+        "This mobile number is already registered. Log in with it to continue.",
+      );
+      assertError(
+        await api("loginCode").send({ mobile: "9100000091", email: "Member@Test.Local" }),
+        409,
+        "This email address is already registered. Log in with it to continue.",
+      );
+      const [{ n }] = await query("SELECT COUNT(*) AS n FROM otp_challenges WHERE mobile_digits IN (?, '9100000091') OR email = 'someone.new@test.local'", [
+        mobile,
+      ]);
+      assert.equal(Number(n), 0);
+    } finally {
+      await cleanUp(mobile, email);
+    }
+  });
+  test("the email's code signs up with the email proven and the mobile stored unverified", async () => {
+    const [mobile, email] = ["9100000094", "both.codes.email@test.local"];
+    await cleanUp(mobile, email);
+    try {
+      await challenges(mobile, email);
+      assertError(await api("loginCodeVerify").send({ mobile, email, code: "999999" }), 400, /Invalid or expired/);
+      const checked = await api("loginCodeVerify").send({ mobile, email: "Both.Codes.Email@Test.Local", code: "333444" });
+      assert.equal(checked.status, 200, JSON.stringify(checked.body));
+      assert.deepEqual([checked.body.status, checked.body.verifiedWith], ["NEW_ACCOUNT", "EMAIL"]);
+      const created = await api("signUp").send({
+        mobile,
+        email,
+        verifiedWith: "EMAIL",
+        verificationToken: checked.body.verificationToken,
+        fullName: "Email Code",
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const [user] = await query("SELECT email, phone, phone_verified FROM users WHERE email = ?", [email]);
+      assert.deepEqual([user.email, user.phone, Boolean(user.phone_verified)], [email, mobile, false]);
+    } finally {
+      await cleanUp(mobile, email);
+    }
+  });
+  test("the mobile's code signs up with the mobile verified", async () => {
+    const [mobile, email] = ["9100000093", "both.codes.mobile@test.local"];
+    await cleanUp(mobile, email);
+    try {
+      await challenges(mobile, email);
+      const checked = await api("loginCodeVerify").send({ mobile, email, code: "111222" });
+      assert.deepEqual([checked.status, checked.body.status, checked.body.verifiedWith], [200, "NEW_ACCOUNT", "MOBILE"], JSON.stringify(checked.body));
+      const created = await api("signUp").send({ mobile, verifiedWith: "MOBILE", verificationToken: checked.body.verificationToken, fullName: "Mobile Code" });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const [user] = await query("SELECT email, phone_verified FROM users WHERE phone = ?", [mobile]);
+      assert.deepEqual([user.email, Boolean(user.phone_verified)], [null, true]);
+    } finally {
+      await cleanUp(mobile, email);
+    }
   });
 });

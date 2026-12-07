@@ -1,5 +1,6 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { ApplicationsRepository } from "../applications/applications.repository.js";
+import { AuthService } from "../auth/auth.service.js";
 import { type AdminScope, adminScopeOf, OUTSIDE_VILLAGES, SUPER_ADMIN_SCOPE, villageAllowed } from "../common/admin-access/admin-scope.js";
 import { DEFAULT_LIMIT } from "../common/dto/list-query.dto.js";
 import { bindsToFamily, FAMILY_ACCOUNT_STUDENT_REGISTRATION, loginAccount } from "../common/eligibility/login-account.js";
@@ -52,6 +53,12 @@ export const ALREADY_IN_FAMILY = "Your account already belongs to an active fami
 // with proof of the UPI payment; admins verify the payment, then approve the application as before.
 // Submitting a family or student registration needs a mobile proven by a code (an email sign-up verifies it later).
 export const REGISTRATION_MOBILE_REQUIRED = "Enter your 10-digit mobile number.";
+// The first Family / Student registration asks for both contacts (owner, 2026-12-07): an account without an email
+// gives one on the form.
+export const REGISTRATION_EMAIL_REQUIRED = "Enter your email address.";
+export const REGISTRATION_EMAIL_INVALID = "Enter a valid email address.";
+export const REGISTRATION_EMAIL_TAKEN = "This email address is already used by another account. Log in with it, or use a different email.";
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const MOBILE_VERIFY_FIRST = "Verify your mobile number first: we send a code to it. Then submit the registration.";
 
 // The account's sign-up contact is proven: a mobile verified by a code, or an email (the email sign-up / login code).
@@ -72,6 +79,8 @@ export class RegistrationsService {
     private readonly mail: MailService,
     private readonly config: AppConfigService,
     private readonly messaging: MessagingService,
+    // Optional so unit tests can leave it out: sends the email confirmation code.
+    @Optional() private readonly auth?: AuthService,
   ) {}
 
   async uploadScreenshot(user: UserRow, file: Express.Multer.File | undefined): Promise<{ fileId: string }> {
@@ -93,6 +102,7 @@ export class RegistrationsService {
     assertNoMarkup(dto);
     const type = dto.type as RegistrationType;
     const mobile = this.mobileOf(user, dto.mobile);
+    const email = await this.emailOf(user, dto.email);
     // An account needs one proven contact, the one it signed up with: a mobile verified by a code, or its email (an
     // email sign-up is proven by the code sent to it). The other one is optional, so an email sign-up registers
     // without verifying a mobile. Only an account with neither is asked to verify its mobile first.
@@ -127,7 +137,7 @@ export class RegistrationsService {
               row: await createWithDisplayId(
                 `NPSI-APP-${new Date().getFullYear()}-`,
                 (prefix) => this.applications.latestDisplayIds(prefix, tx),
-                (applicationId) => this.applications.create({ id: randomId(), applicationId, ...this.familyData(user, mobile, dto, dob), lang }, tx),
+                (applicationId) => this.applications.create({ id: randomId(), applicationId, ...this.familyData(user, mobile, email, dto, dob), lang }, tx),
               ),
             }
           : {
@@ -135,7 +145,8 @@ export class RegistrationsService {
               row: await createWithDisplayId(
                 `NPSI-STU-APP-${new Date().getFullYear()}-`,
                 (prefix) => this.studentApplications.latestDisplayIds(prefix, tx),
-                (applicationId) => this.studentApplications.create({ id: randomId(), applicationId, ...this.studentData(user, mobile, dto, dob), lang }, tx),
+                (applicationId) =>
+                  this.studentApplications.create({ id: randomId(), applicationId, ...this.studentData(user, mobile, email, dto, dob), lang }, tx),
               ),
             };
       const fee = await createWithDisplayId(
@@ -165,7 +176,7 @@ export class RegistrationsService {
     });
     const { application, fee } = created;
     this.afterSubmit(user, application, "applicationSubmitted", lang).catch(logMail);
-    return this.view(application, fee);
+    return { ...this.view(application, fee), ...(await this.confirmEmail(user, email)) };
   }
 
   // Changes after the admin asked for a correction or rejected the payment; goes back to verification.
@@ -179,16 +190,17 @@ export class RegistrationsService {
     if (needsPayment && !dto.screenshotFileId) throw new ApiError(400, "Please upload the payment screenshot again.");
     const screenshotFile = dto.screenshotFileId ? await this.files.claim(user.id, dto.screenshotFileId) : null;
     const mobile = this.mobileOf(user, dto.mobile);
+    const email = await this.emailOf(user, dto.email);
     const dob = this.birthDate(dto.dob, dto.type as RegistrationType);
     const lang = asLang(dto.lang);
     const result = await this.prisma.$transaction(async (tx) => {
       const status = { status: "PENDING_VERIFICATION", submittedDate: new Date(), lang };
       const updated: AnyApplication =
         application.type === "FAMILY"
-          ? { type: "FAMILY", row: (await this.applications.update(id, { ...this.familyData(user, mobile, dto, dob), ...status }, tx)) as Application }
+          ? { type: "FAMILY", row: (await this.applications.update(id, { ...this.familyData(user, mobile, email, dto, dob), ...status }, tx)) as Application }
           : {
               type: "STUDENT",
-              row: (await this.studentApplications.update(id, { ...this.studentData(user, mobile, dto, dob), ...status }, tx)) as StudentApplication,
+              row: (await this.studentApplications.update(id, { ...this.studentData(user, mobile, email, dto, dob), ...status }, tx)) as StudentApplication,
             };
       let payment: Transaction | null = fee;
       if (screenshotFile) {
@@ -209,7 +221,7 @@ export class RegistrationsService {
     });
     if (screenshotFile && fee?.screenshotFile) await this.files.remove(fee.screenshotFile);
     this.afterSubmit(user, result.updated, "registrationResubmitted", lang).catch(logMail);
-    return this.view(result.updated, result.payment);
+    return { ...this.view(result.updated, result.payment), ...(await this.confirmEmail(user, email)) };
   }
 
   // Admin: registration-fee payments with who paid, the application's state and which admin reviewed it.
@@ -531,6 +543,7 @@ export class RegistrationsService {
           bloodGroup: app.row.bloodGroup ?? "",
           becomeDonor: app.row.becomeDonor,
           mobile: app.row.mobile ?? "",
+          email: app.row.email ?? "",
           ...this.formAddress(app.row),
         },
       };
@@ -546,6 +559,7 @@ export class RegistrationsService {
         bloodGroup: app.row.bloodGroup ?? "",
         becomeDonor: app.row.becomeDonor,
         mobile: app.row.mobile ?? "",
+        email: app.row.email ?? "",
         ...this.formAddress(app.row),
       },
     };
@@ -605,6 +619,27 @@ export class RegistrationsService {
     return mobile;
   }
 
+  // The registration's contact email: the account's own, else the one typed on the form (required). A typed email is
+  // only the registration's contact until its code is entered (Settings → Email); another account's email is refused.
+  private async emailOf(user: UserRow, typed?: string | null): Promise<string> {
+    const own = String(user.email ?? "").trim();
+    if (own) return own;
+    const email = String(typed ?? "")
+      .trim()
+      .toLowerCase();
+    if (!email) throw new ApiError(400, REGISTRATION_EMAIL_REQUIRED);
+    if (email.length > 255 || !EMAIL_PATTERN.test(email)) throw new ApiError(400, REGISTRATION_EMAIL_INVALID);
+    if (await this.auth?.emailUsedByOther(user, email)) throw new ApiError(409, REGISTRATION_EMAIL_TAKEN);
+    return email;
+  }
+
+  // After saving: an account without an email gets the confirmation code at the email typed on the form.
+  private async confirmEmail(user: UserRow, email: string): Promise<{ emailCodeSent?: boolean; emailToConfirm?: string }> {
+    if (user.email) return {};
+    const sent = (await this.auth?.startEmailConfirmation(user, email).catch(() => false)) ?? false;
+    return { emailCodeSent: sent, emailToConfirm: email };
+  }
+
   private birthDate(value: string, type: RegistrationType): Date {
     const error = birthDateError(value, type);
     if (error) throw new ApiError(400, error);
@@ -622,7 +657,7 @@ export class RegistrationsService {
     };
   }
 
-  private familyData(user: UserRow, mobile: string, dto: RegistrationDto, dob: Date) {
+  private familyData(user: UserRow, mobile: string, email: string, dto: RegistrationDto, dob: Date) {
     if (dto.maritalStatus === "MARRIED" && dto.anniversaryDate && dto.anniversaryDate < (isoDateOnly(dob) ?? ""))
       throw new ApiError(400, ANNIVERSARY_BEFORE_BIRTH);
     const name = `${dto.firstName.trim()} ${dto.lastName.trim()}`;
@@ -632,7 +667,7 @@ export class RegistrationsService {
       familyHeadName: name,
       familyName: dto.lastName.trim(),
       mobile,
-      email: user.email,
+      email,
       ...this.address(dto),
       nativePlace: village,
       village,
@@ -643,7 +678,7 @@ export class RegistrationsService {
           gender: dto.gender,
           dob: isoDateOnly(dob),
           mobile,
-          email: user.email ?? "",
+          email,
           maritalStatus: dto.maritalStatus ?? "",
           anniversaryDate: dto.maritalStatus === "MARRIED" ? (dto.anniversaryDate ?? "") : "",
         },
@@ -655,7 +690,7 @@ export class RegistrationsService {
     };
   }
 
-  private studentData(user: UserRow, mobile: string, dto: RegistrationDto, dob: Date) {
+  private studentData(user: UserRow, mobile: string, email: string, dto: RegistrationDto, dob: Date) {
     if (isSchoolClass(dto.education)) throw new ApiError(400, SCHOOL_CLASS_ERROR);
     if (dto.city !== STUDENT_CITY) throw new ApiError(400, STUDENT_INDORE_ERROR);
     const base = this.address(dto);
@@ -663,7 +698,7 @@ export class RegistrationsService {
       status: "PENDING_VERIFICATION",
       studentName: `${dto.firstName.trim()} ${dto.lastName.trim()}`,
       mobile,
-      email: user.email,
+      email,
       dob,
       gender: dto.gender,
       educationLevel: dto.education?.trim() || null,
@@ -682,11 +717,18 @@ export class RegistrationsService {
     const name = application.type === "FAMILY" ? application.row.familyHeadName : application.row.studentName;
     const applicationKey: NotificationKey = key === "applicationSubmitted" && application.type === "STUDENT" ? "studentApplicationSubmitted" : key;
     await this.notifier.deliver([
-      { key: applicationKey, vars: { applicationId: application.row.applicationId }, lang, name, email: user.email, mobile: application.row.mobile },
+      {
+        key: applicationKey,
+        vars: { applicationId: application.row.applicationId },
+        lang,
+        name,
+        email: application.row.email ?? user.email,
+        mobile: application.row.mobile,
+      },
     ]);
     const notice = adminNewApplicationEmail({
       name,
-      email: user.email,
+      email: application.row.email ?? user.email,
       phone: application.row.mobile,
       applicationId: application.row.applicationId,
       familyName: application.type === "FAMILY" ? application.row.familyName : "Student registration",

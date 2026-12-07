@@ -16106,6 +16106,11 @@
             "nullable": true,
             "description": "The contact mobile for this registration when the account has none (an email sign-up); 10 digits"
           },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "The contact email for this registration when the account has none (a mobile sign-up). Required then; it gets a confirmation code and becomes the account email once confirmed"
+          },
           "becomeDonor": {
             "type": "boolean",
             "nullable": true,
@@ -17516,7 +17521,7 @@
           "email": {
             "type": "string",
             "example": "member@example.com",
-            "description": "Instead of the mobile: an existing account's email"
+            "description": "Instead of the mobile: an email. With the mobile too (Register as a Family / Student), a code goes to each."
           },
           "recaptchaToken": {
             "type": "string",
@@ -17544,6 +17549,17 @@
           "expiresInSeconds": {
             "type": "number",
             "example": 600
+          },
+          "sentTo": {
+            "type": "array",
+            "description": "Both mobile and email asked for: where a code went (each has its own code)",
+            "items": {
+              "type": "string",
+              "enum": [
+                "MOBILE",
+                "EMAIL"
+              ]
+            }
           }
         },
         "required": [
@@ -17561,7 +17577,8 @@
           },
           "email": {
             "type": "string",
-            "example": "member@example.com"
+            "example": "member@example.com",
+            "description": "With the mobile too: the code may be either one's"
           },
           "code": {
             "type": "string",
@@ -17588,6 +17605,14 @@
           "verificationToken": {
             "type": "string",
             "description": "NEW_ACCOUNT: send it to POST /auth/signups with the name (valid 15 minutes)"
+          },
+          "verifiedWith": {
+            "type": "string",
+            "enum": [
+              "MOBILE",
+              "EMAIL"
+            ],
+            "description": "Which contact's code was entered (send it to POST /auth/signups)"
           }
         },
         "required": [
