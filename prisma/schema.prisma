@@ -57,7 +57,7 @@ model Application {
   bloodGroup        String?   @map("blood_group") @db.VarChar(3)
   /// Ticked "I want to become a blood donor" on the registration form: on approval the applicant joins the Blood
   /// Donor list with their name and mobile only.
-  becomeDonor        Boolean   @default(false) @map("become_donor")
+  becomeDonor       Boolean   @default(false) @map("become_donor")
   submittedDate     DateTime? @map("submitted_date") @db.DateTime(0)
   adminRemarks      String?   @map("admin_remarks") @db.Text
   reviewedDate      DateTime? @map("reviewed_date") @db.DateTime(0)
@@ -215,8 +215,8 @@ model FamilyMember {
 
   coreTeam                CoreTeamMember?
   eventMemberApplications EventMemberApplication[]
-  birthdayWishesReceived  BirthdayWish[]          @relation("BirthdayWishRecipient")
-  birthdayWishesSent      BirthdayWish[]          @relation("BirthdayWishSender")
+  birthdayWishesReceived  BirthdayWish[]           @relation("BirthdayWishRecipient")
+  birthdayWishesSent      BirthdayWish[]           @relation("BirthdayWishSender")
   birthdayGreetings       BirthdayGreeting[]
 
   @@index([familyId], map: "family_members_family_idx")
@@ -698,42 +698,42 @@ model TransferRequest {
 }
 
 model User {
-  sagunProfiles       SagunProfile[]
-  sagunInquiries      SagunInquiry[]
-  sagunNotices        SagunNotice[]
-  sehatMr             SehatMr?
-  sehatRequests       SehatRequest[]
-  sehatReports        SehatReport[]
-  sehatNotifications  SehatNotification[]
-  safarEntries        SafarEntry[]
-  safarNotices        SafarNotice[]
-  id                  String              @id @db.VarChar(64)
-  email               String?             @unique(map: "email") @db.VarChar(255)
-  fullName            String?             @map("full_name") @db.VarChar(255)
-  role                String?             @default("user") @db.VarChar(64)
-  passwordHash        String?             @map("password_hash") @db.Text
-  isVerified          Boolean             @default(true) @map("is_verified")
-  status              String              @default("active") @db.VarChar(64)
-  sessionToken        String?             @map("session_token") @db.Text
-  sessionExpiresAt    DateTime?           @map("session_expires_at") @db.DateTime(0)
-  resetTokenHash      String?             @map("reset_token_hash") @db.Text
-  resetTokenExpiresAt DateTime?           @map("reset_token_expires_at") @db.DateTime(0)
-  createdAt           DateTime            @default(now()) @map("created_at") @db.DateTime(0)
-  updatedAt           DateTime            @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
-  phone               String?             @db.VarChar(20)
-  otpHash             String?             @map("otp_hash") @db.VarChar(255)
-  otpExpiresAt        DateTime?           @map("otp_expires_at") @db.DateTime(0)
-  photoUrl            String?             @map("photo_url") @db.Text
+  sagunProfiles         SagunProfile[]
+  sagunInquiries        SagunInquiry[]
+  sagunNotices          SagunNotice[]
+  sehatMr               SehatMr?
+  sehatRequests         SehatRequest[]
+  sehatReports          SehatReport[]
+  sehatNotifications    SehatNotification[]
+  safarEntries          SafarEntry[]
+  safarNotices          SafarNotice[]
+  id                    String              @id @db.VarChar(64)
+  email                 String?             @unique(map: "email") @db.VarChar(255)
+  fullName              String?             @map("full_name") @db.VarChar(255)
+  role                  String?             @default("user") @db.VarChar(64)
+  passwordHash          String?             @map("password_hash") @db.Text
+  isVerified            Boolean             @default(true) @map("is_verified")
+  status                String              @default("active") @db.VarChar(64)
+  sessionToken          String?             @map("session_token") @db.Text
+  sessionExpiresAt      DateTime?           @map("session_expires_at") @db.DateTime(0)
+  resetTokenHash        String?             @map("reset_token_hash") @db.Text
+  resetTokenExpiresAt   DateTime?           @map("reset_token_expires_at") @db.DateTime(0)
+  createdAt             DateTime            @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt             DateTime            @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+  phone                 String?             @db.VarChar(20)
+  otpHash               String?             @map("otp_hash") @db.VarChar(255)
+  otpExpiresAt          DateTime?           @map("otp_expires_at") @db.DateTime(0)
+  photoUrl              String?             @map("photo_url") @db.Text
   // false while the mobile number was never proven by a code sent to it (the code went to the email fallback):
   // such a number can't be used to log in or reset the password and doesn't block anyone else from registering it.
-  phoneVerified       Boolean             @default(true) @map("phone_verified")
+  phoneVerified         Boolean             @default(true) @map("phone_verified")
   /// Email change in progress: the new address, its code (SHA-256), expiry and wrong tries.
-  pendingEmail          String?   @map("pending_email") @db.VarChar(255)
-  pendingEmailCodeHash  String?   @map("pending_email_code_hash") @db.VarChar(64)
-  pendingEmailExpiresAt DateTime? @map("pending_email_expires_at") @db.DateTime(0)
-  pendingEmailAttempts  Int       @default(0) @map("pending_email_attempts")
-  sessions            Session[]
-  notificationReads   NotificationRead[]
+  pendingEmail          String?             @map("pending_email") @db.VarChar(255)
+  pendingEmailCodeHash  String?             @map("pending_email_code_hash") @db.VarChar(64)
+  pendingEmailExpiresAt DateTime?           @map("pending_email_expires_at") @db.DateTime(0)
+  pendingEmailAttempts  Int                 @default(0) @map("pending_email_attempts")
+  sessions              Session[]
+  notificationReads     NotificationRead[]
 
   @@index([resetTokenHash(length: 255)], map: "users_reset_token_idx")
   @@index([sessionToken(length: 255)])
@@ -808,11 +808,11 @@ model SafarEntry {
   requests           SafarMatch[] @relation("SafarRequest")
   offers             SafarMatch[] @relation("SafarOffer")
 
-  adminRemarks String?   @map("admin_remarks") @db.VarChar(500)
-  reviewedAt   DateTime? @map("reviewed_at") @db.DateTime(0)
+  adminRemarks  String?   @map("admin_remarks") @db.VarChar(500)
+  reviewedAt    DateTime? @map("reviewed_at") @db.DateTime(0)
   /// A direct request ("Request Parcel Delivery", "Request to Travel Together", "Offer to Help") made from another
   /// member's entry in Available Journeys & Requests: paired with that entry only, never auto-matched with others.
-  targetEntryId String? @map("target_entry_id") @db.VarChar(64)
+  targetEntryId String?   @map("target_entry_id") @db.VarChar(64)
 
   @@unique([userId, clientRequestId])
   @@index([targetEntryId])
@@ -1662,17 +1662,17 @@ model BirthdayWish {
 /// The Sangathan's automatic birthday greeting (Admin → Birthday Greetings, super admin): one row, id "default".
 /// Placeholders in the texts: {name}, {firstName}, {sangathan}. Missing row = the built-in texts.
 model BirthdayGreetingSettings {
-  id           String    @id @default("default") @db.VarChar(16)
-  emailEnabled Boolean   @default(true) @map("email_enabled")
-  smsEnabled   Boolean   @default(true) @map("sms_enabled")
+  id           String   @id @default("default") @db.VarChar(16)
+  emailEnabled Boolean  @default(true) @map("email_enabled")
+  smsEnabled   Boolean  @default(true) @map("sms_enabled")
   /// India-time hour (0–23) from which the day's greetings go out.
-  sendHour     Int       @default(8) @map("send_hour")
-  emailSubject String    @map("email_subject") @db.VarChar(200)
-  emailBody    String    @map("email_body") @db.Text
-  smsText      String    @map("sms_text") @db.VarChar(500)
-  updatedById  String?   @map("updated_by_id") @db.VarChar(64)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(0)
-  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+  sendHour     Int      @default(8) @map("send_hour")
+  emailSubject String   @map("email_subject") @db.VarChar(200)
+  emailBody    String   @map("email_body") @db.Text
+  smsText      String   @map("sms_text") @db.VarChar(500)
+  updatedById  String?  @map("updated_by_id") @db.VarChar(64)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
 
   @@map("birthday_greeting_settings")
 }
@@ -1705,19 +1705,19 @@ model BirthdayGreeting {
 /// student id. Made the first time it is needed (approval, or the admin opening it). token: an unguessable link to the
 /// PDF (WhatsApp document messages need a public link); the admin sees when it was emailed / sent by WhatsApp.
 model RegistrationCertificate {
-  id           String    @id @db.VarChar(64)
+  id          String    @id @db.VarChar(64)
   /// FAMILY or STUDENT
-  kind         String    @db.VarChar(16)
+  kind        String    @db.VarChar(16)
   /// The family id (NPSI-FAM-…) or student id (NPSI-STU-…) the certificate is for; also its number.
-  recordId     String    @map("record_id") @db.VarChar(64)
-  token        String    @unique(map: "registration_certificates_token_key") @db.VarChar(64)
-  emailedAt    DateTime? @map("emailed_at") @db.DateTime(0)
-  emailedTo    String?   @map("emailed_to") @db.VarChar(255)
-  emailStatus  String?   @map("email_status") @db.VarChar(16)
-  emailDetail  String?   @map("email_detail") @db.VarChar(255)
-  whatsappAt   DateTime? @map("whatsapp_at") @db.DateTime(0)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(0)
-  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+  recordId    String    @map("record_id") @db.VarChar(64)
+  token       String    @unique(map: "registration_certificates_token_key") @db.VarChar(64)
+  emailedAt   DateTime? @map("emailed_at") @db.DateTime(0)
+  emailedTo   String?   @map("emailed_to") @db.VarChar(255)
+  emailStatus String?   @map("email_status") @db.VarChar(16)
+  emailDetail String?   @map("email_detail") @db.VarChar(255)
+  whatsappAt  DateTime? @map("whatsapp_at") @db.DateTime(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
 
   @@unique([kind, recordId], map: "registration_certificates_record_key")
   @@map("registration_certificates")
@@ -1737,4 +1737,82 @@ model CertificateSettings {
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
 
   @@map("certificate_settings")
+}
+
+// NPSI Funding: monthly contributions (₹500 / ₹1,000) by Core Team members, paid online and approved by the super admin.
+// kind PAYMENT: one payment attempt; REFUND / REVERSAL: an adjustment (negative amount) linked to the payment it adjusts.
+// paymentStatus is the gateway's (CREATED, PAID, FAILED, ABANDONED, REFUNDED, PARTIALLY_REFUNDED); approvalStatus the
+// admin's (PENDING, APPROVED, REJECTED; NOT_REQUIRED for adjustments). activeKey "<user id>:<YYYY-MM>" while the
+// month's contribution is open, paid-and-pending or approved: one per member per month.
+model NpsiFundingPayment {
+  id               String    @id @db.VarChar(64)
+  reference        String    @unique(map: "npsi_funding_payments_reference_key") @db.VarChar(24)
+  kind             String    @default("PAYMENT") @db.VarChar(16)
+  adjustsPaymentId String?   @map("adjusts_payment_id") @db.VarChar(64)
+  userId           String    @map("user_id") @db.VarChar(64)
+  memberId         String?   @map("member_id") @db.VarChar(64)
+  membershipId     String?   @map("membership_id") @db.VarChar(255)
+  familyId         String?   @map("family_id") @db.VarChar(255)
+  memberName       String    @map("member_name") @db.VarChar(255)
+  memberMobile     String?   @map("member_mobile") @db.VarChar(10)
+  memberEmail      String?   @map("member_email") @db.VarChar(255)
+  amount           Int
+  currency         String    @default("INR") @db.VarChar(3)
+  periodYear       Int       @map("period_year") @db.SmallInt
+  periodMonth      Int       @map("period_month") @db.TinyInt
+  gateway          String    @db.VarChar(16)
+  gatewayOrderId   String?   @unique(map: "npsi_funding_payments_gateway_order_key") @map("gateway_order_id") @db.VarChar(64)
+  gatewayPaymentId String?   @unique(map: "npsi_funding_payments_gateway_payment_key") @map("gateway_payment_id") @db.VarChar(64)
+  gatewayRefundId  String?   @unique(map: "npsi_funding_payments_gateway_refund_key") @map("gateway_refund_id") @db.VarChar(64)
+  paymentMethod    String?   @map("payment_method") @db.VarChar(32)
+  paymentStatus    String    @default("CREATED") @map("payment_status") @db.VarChar(20)
+  approvalStatus   String    @default("PENDING") @map("approval_status") @db.VarChar(20)
+  activeKey        String?   @unique(map: "npsi_funding_payments_active_key") @map("active_key") @db.VarChar(80)
+  idempotencyKey   String?   @map("idempotency_key") @db.VarChar(64)
+  refundedAmount   Int       @default(0) @map("refunded_amount")
+  failureReason    String?   @map("failure_reason") @db.VarChar(500)
+  rejectionReason  String?   @map("rejection_reason") @db.VarChar(500)
+  adminRemarks     String?   @map("admin_remarks") @db.VarChar(500)
+  reviewedById     String?   @map("reviewed_by_id") @db.VarChar(64)
+  reviewedAt       DateTime? @map("reviewed_at") @db.DateTime(0)
+  paidAt           DateTime? @map("paid_at") @db.DateTime(0)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@unique([userId, idempotencyKey], map: "npsi_funding_payments_idempotency_key")
+  @@index([periodYear, periodMonth, approvalStatus], map: "npsi_funding_payments_period_idx")
+  @@index([paymentStatus, approvalStatus, createdAt], map: "npsi_funding_payments_status_idx")
+  @@index([userId, createdAt], map: "npsi_funding_payments_user_idx")
+  @@index([adjustsPaymentId], map: "npsi_funding_payments_adjusts_idx")
+  @@map("npsi_funding_payments")
+}
+
+// Every change to an NPSI Funding payment; gatewayEventId makes a webhook delivered twice count once.
+model NpsiFundingAuditLog {
+  id             String   @id @db.VarChar(64)
+  paymentId      String?  @map("payment_id") @db.VarChar(64)
+  action         String   @db.VarChar(40)
+  actorType      String   @map("actor_type") @db.VarChar(16)
+  actorId        String?  @map("actor_id") @db.VarChar(64)
+  fromStatus     String?  @map("from_status") @db.VarChar(48)
+  toStatus       String?  @map("to_status") @db.VarChar(48)
+  remarks        String?  @db.VarChar(500)
+  data           Json?
+  gatewayEventId String?  @unique(map: "npsi_funding_audit_logs_event_key") @map("gateway_event_id") @db.VarChar(80)
+  ip             String?  @db.VarChar(64)
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  @@index([paymentId, createdAt], map: "npsi_funding_audit_logs_payment_idx")
+  @@index([createdAt], map: "npsi_funding_audit_logs_created_idx")
+  @@map("npsi_funding_audit_logs")
+}
+
+// NPSI Funding settings, one row per key.
+model NpsiFundingSetting {
+  key         String   @id @db.VarChar(64)
+  value       Json
+  updatedById String?  @map("updated_by_id") @db.VarChar(64)
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@map("npsi_funding_settings")
 }

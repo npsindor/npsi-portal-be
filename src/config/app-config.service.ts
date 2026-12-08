@@ -97,6 +97,16 @@ export class AppConfigService {
     const dir = this.get("PAYMENTS_PRIVATE_DIR");
     return dir ? path.resolve(dir) : path.join(path.dirname(this.uploadsDir), `${path.basename(this.uploadsDir)}-payments-private`);
   }
+  // NPSI Funding's payment gateway. Test keys (rzp_test_…) take test payments only; live keys are added on the server
+  // when the Sangathan's Razorpay account is approved. No keys: the module offers no online payment, except on a
+  // developer machine / test server, where a built-in simulated gateway stands in (never in production).
+  get razorpay() {
+    return {
+      keyId: this.get("RAZORPAY_KEY_ID") || undefined,
+      keySecret: this.get("RAZORPAY_KEY_SECRET") || undefined,
+      webhookSecret: this.get("RAZORPAY_WEBHOOK_SECRET") || undefined,
+    };
+  }
   get smtp() {
     const port = Number(this.get("SMTP_PORT") || 587);
     return {

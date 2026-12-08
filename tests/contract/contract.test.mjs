@@ -2,7 +2,7 @@
 // HTTP against the built app (`npm run test:contract`). Tests run in order and
 // share one seeded database, so later tests may depend on records created earlier.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { backfillContactDigits, call, FAMILY1, FAMILY2, IDS, OTP_CODE, PASSWORDS, query, setup, TOKENS, teardown } from "./harness.mjs";
 import { API, ENTITIES } from "./paths.mjs";
@@ -3024,5 +3024,216 @@ describe("Register: a code to the mobile and one to the email, either one works 
     } finally {
       await cleanUp(mobile, email);
     }
+  });
+});
+
+describe("NPSI Funding: monthly Core Team contributions (owner, 2026-12-08)", () => {
+  // Months in India time, as the server counts them: this month and three earlier ones.
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  const back = (n) => {
+    const index = ist.getUTCFullYear() * 12 + ist.getUTCMonth() - n;
+    return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+  };
+  const [NOW, P1, P2, P3] = [0, 1, 2, 3].map(back);
+  const member = { token: TOKENS.member };
+  const admin = { token: TOKENS.admin };
+  const order = (body, opts = member) => api("fundingOrder", [], opts).send(body);
+  const pay = async (id) => {
+    const sim = await api("fundingSimulated", [id], member);
+    assert.equal(sim.status, 200, JSON.stringify(sim.body));
+    return api("fundingVerify", [id], member).send(sim.body);
+  };
+  const webhook = (event, id) => {
+    const raw = JSON.stringify(event);
+    return api("fundingWebhook")
+      .set("Content-Type", "application/json")
+      .set("X-Razorpay-Signature", createHmac("sha256", "contract-webhook-secret").update(raw).digest("hex"))
+      .set("X-Razorpay-Event-Id", id)
+      .send(raw);
+  };
+  const captured = (orderId, paymentId, amount) => ({
+    event: "payment.captured",
+    payload: { payment: { entity: { id: paymentId, order_id: orderId, amount: amount * 100, currency: "INR", status: "captured", method: "upi" } } },
+  });
+  let firstId;
+
+  test("only Core Team members may pay; the member and family come from the login", async () => {
+    const before = await api("fundingMe", [], member);
+    assert.equal(before.status, 200, JSON.stringify(before.body));
+    assert.equal(before.body.eligible, false);
+    assert.match(before.body.reason, /Core Team/);
+    assertError(await order({ amount: 500 }), 403, /Core Team/);
+    assertError(await api("fundingMe"), 401, /Authentication required/);
+    await query(
+      "INSERT INTO event_member_applications (id, section_id, user_id, family_id, member_id, name, status, source, created_at, updated_at) VALUES ('ema-fund-1', 'ems-core-team', ?, ?, ?, 'Core Member', 'APPROVED', 'ADMIN', NOW(), NOW())",
+      [IDS.memberUser, FAMILY1, IDS.member1],
+    );
+    const me = await api("fundingMe", [], member);
+    assert.equal(me.body.eligible, true, JSON.stringify(me.body));
+    assert.deepEqual([me.body.member.familyId, me.body.amounts, me.body.gateway.name, me.body.gateway.testMode], [FAMILY1, [500, 1000], "SIMULATED", true]);
+    assert.equal(me.body.months.length, 12);
+  });
+
+  test("only ₹500 or ₹1,000, never a future month or one before last year", async () => {
+    assertError(await order({ amount: 750 }), 400, "Choose ₹500 or ₹1,000.");
+    const future = back(-1);
+    assertError(await order({ amount: 500, year: future.year, month: future.month }), 400, /not in the future/);
+    assertError(await order({ amount: 500, year: NOW.year - 2, month: 1 }), 400, /not in the future/);
+  });
+
+  test("an order is idempotent: the same key, or a repeat click, gives the same order; concurrent clicks give one", async () => {
+    const first = await order({ amount: 500, idempotencyKey: "fund-key-0001" });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    assert.match(first.body.checkout.orderId, /^order_sim_/);
+    assert.deepEqual([first.body.checkout.amountPaise, first.body.payment.paymentStatus, first.body.payment.approvalStatus], [50000, "CREATED", "PENDING"]);
+    assert.deepEqual([first.body.payment.periodYear, first.body.payment.periodMonth, first.body.payment.familyId], [NOW.year, NOW.month, FAMILY1]);
+    firstId = first.body.payment.id;
+    assert.equal((await order({ amount: 500, idempotencyKey: "fund-key-0001" })).body.payment.id, firstId);
+    const racing = await Promise.all(Array.from({ length: 5 }, (_, i) => order({ amount: 500, idempotencyKey: `fund-race-000${i}` })));
+    for (const res of racing) assert.equal(res.body.payment?.id, firstId, JSON.stringify(res.body));
+    const [{ n }] = await query("SELECT COUNT(*) AS n FROM npsi_funding_payments WHERE active_key = ?", [
+      `${IDS.memberUser}:${NOW.year}-${String(NOW.month).padStart(2, "0")}`,
+    ]);
+    assert.equal(Number(n), 1);
+  });
+
+  test("a wrong signature is refused; the server checks the gateway's record and marks it PAID, awaiting approval", async () => {
+    assertError(
+      await api("fundingVerify", [firstId], member).send({ gatewayPaymentId: "pay_fake12345", gatewaySignature: "a".repeat(64) }),
+      400,
+      /could not be verified/,
+    );
+    assertError(
+      await api("fundingVerify", [firstId], { token: TOKENS.other }).send({ gatewayPaymentId: "pay_fake12345", gatewaySignature: "a".repeat(64) }),
+      404,
+      "Payment not found.",
+    );
+    const paid = await pay(firstId);
+    assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    assert.deepEqual([paid.body.paymentStatus, paid.body.approvalStatus, paid.body.receiptAvailable], ["PAID", "PENDING", false]);
+    assertError(await order({ amount: 1000 }), 409, /already paid/);
+    assertError(await api("fundingReceipt", [firstId], member), 409, /once the payment is approved/);
+    const [notice] = await query("SELECT title FROM notifications WHERE recipient_user_id = ? AND type = 'npsi_funding' ORDER BY created_at DESC LIMIT 1", [
+      IDS.memberUser,
+    ]);
+    assert.match(notice.title, /payment received/);
+  });
+
+  test("super admin only: pending verification lists it; rejecting needs a reason; approving gives a receipt", async () => {
+    assertError(await api("fundingPayments", ["?approval=PENDING&payment=PAID"], member), 403, /Admin access required/);
+    const pending = await api("fundingPayments", [`?approval=PENDING&payment=PAID&q=${FAMILY1}`], admin);
+    assert.equal(pending.status, 200, JSON.stringify(pending.body));
+    assert.ok(pending.body.rows.some((row) => row.id === firstId));
+    assertError(await api("fundingReview", [firstId], admin).send({ decision: "REJECTED" }), 400, "Enter the reason for rejecting this payment.");
+    const approved = await api("fundingReview", [firstId], admin).send({ decision: "APPROVED" });
+    assert.deepEqual([approved.status, approved.body.approvalStatus, approved.body.receiptAvailable], [200, "APPROVED", true], JSON.stringify(approved.body));
+    assertError(await api("fundingReview", [firstId], admin).send({ decision: "APPROVED" }), 409, /current state/);
+    const receipt = await api("fundingReceipt", [firstId], member).buffer(true);
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.headers["content-type"], "application/pdf");
+    assert.equal(String(receipt.body).slice(0, 5), "%PDF-");
+    const detail = await api("fundingPayment", [firstId], admin);
+    assert.deepEqual(detail.body.auditLogs.map((log) => log.action).sort(), ["APPROVED", "ORDER_CREATED", "PAYMENT_CAPTURED", "SIGNATURE_REJECTED"]);
+  });
+
+  test("refunds are adjustment records; a full refund frees the month for a new payment", async () => {
+    assertError(await api("fundingAdjust", [firstId], admin).send({ type: "REFUND", amount: 100 }), 400, /reason/);
+    const part = await api("fundingAdjust", [firstId], admin).send({ type: "REFUND", amount: 200, reason: "Paid extra by mistake" });
+    assert.equal(part.status, 201, JSON.stringify(part.body));
+    assert.deepEqual(
+      [part.body.payment.paymentStatus, part.body.payment.refundedAmount, part.body.adjustment.amount, part.body.adjustment.kind],
+      ["PARTIALLY_REFUNDED", 200, -200, "REFUND"],
+    );
+    assertError(await api("fundingAdjust", [firstId], admin).send({ type: "REVERSAL", amount: 400, reason: "Too much" }), 400, /more than what is left/);
+    const rest = await api("fundingAdjust", [firstId], admin).send({ type: "REVERSAL", reason: "Bank chargeback" });
+    assert.deepEqual([rest.body.payment.paymentStatus, rest.body.payment.refundedAmount], ["REFUNDED", 500]);
+    const again = await order({ amount: 1000 });
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    assert.notEqual(again.body.payment.id, firstId);
+    const paid = await pay(again.body.payment.id);
+    assert.equal(paid.body.paymentStatus, "PAID");
+  });
+
+  test("a failed checkout closes the order and the month can be paid again", async () => {
+    const opened = await order({ amount: 500, year: P1.year, month: P1.month });
+    const failed = await api("fundingFailure", [opened.body.payment.id], member).send({ reason: "Cancelled by the member." });
+    assert.deepEqual([failed.status, failed.body.paymentStatus], [200, "FAILED"]);
+    const retry = await order({ amount: 500, year: P1.year, month: P1.month });
+    assert.equal(retry.status, 201);
+    assert.notEqual(retry.body.payment.id, opened.body.payment.id);
+    assert.equal((await pay(retry.body.payment.id)).body.paymentStatus, "PAID");
+    // A rejected payment frees the month too.
+    const rejected = await api("fundingReview", [retry.body.payment.id], admin).send({ decision: "REJECTED", reason: "Wrong month" });
+    assert.deepEqual([rejected.body.approvalStatus, rejected.body.rejectionReason], ["REJECTED", "Wrong month"]);
+    assert.equal((await order({ amount: 500, year: P1.year, month: P1.month })).status, 201);
+  });
+
+  test("signed webhooks: a bad signature is refused; each event counts once; a late payment for a paid month is a duplicate", async () => {
+    const raw = JSON.stringify(captured("order_x", "pay_x", 500));
+    assertError(
+      await api("fundingWebhook").set("Content-Type", "application/json").set("X-Razorpay-Signature", "b".repeat(64)).send(raw),
+      400,
+      "Invalid webhook signature.",
+    );
+    const opened = await order({ amount: 1000, year: P2.year, month: P2.month });
+    const { orderId } = opened.body.checkout;
+    const first = await webhook(captured(orderId, "pay_webhook001", 1000), "evt_fund_001");
+    assert.deepEqual([first.status, first.body], [200, { ok: true }]);
+    assert.deepEqual((await webhook(captured(orderId, "pay_webhook001", 1000), "evt_fund_001")).body, { ok: true, duplicate: true });
+    const [row] = await query("SELECT payment_status, approval_status, gateway_payment_id FROM npsi_funding_payments WHERE gateway_order_id = ?", [orderId]);
+    assert.deepEqual([row.payment_status, row.approval_status, row.gateway_payment_id], ["PAID", "PENDING", "pay_webhook001"]);
+    // A wrong amount is never accepted.
+    const other = await order({ amount: 500, year: P3.year, month: P3.month });
+    await webhook(captured(other.body.checkout.orderId, "pay_webhook002", 1000), "evt_fund_002").expect(400);
+    // The member closed the checkout, then paid again for the same month; the first payment arrives late.
+    await api("fundingFailure", [other.body.payment.id], member).send({});
+    const second = await order({ amount: 500, year: P3.year, month: P3.month });
+    await pay(second.body.payment.id);
+    await webhook(captured(other.body.checkout.orderId, "pay_webhook003", 500), "evt_fund_003").expect(200);
+    const [late] = await query("SELECT payment_status, approval_status, rejection_reason FROM npsi_funding_payments WHERE id = ?", [other.body.payment.id]);
+    assert.deepEqual([late.payment_status, late.approval_status], ["PAID", "REJECTED"]);
+    assert.match(late.rejection_reason, /duplicate payment will be refunded/);
+    // Its refund, reported by the gateway, is recorded once.
+    const refund = {
+      event: "refund.processed",
+      payload: { refund: { entity: { id: "rfnd_contract01", payment_id: "pay_webhook003", amount: 50000, status: "processed" } } },
+    };
+    await webhook(refund, "evt_fund_004").expect(200);
+    await webhook(refund, "evt_fund_005").expect(200);
+    const [{ n }] = await query("SELECT COUNT(*) AS n FROM npsi_funding_payments WHERE gateway_refund_id = 'rfnd_contract01'");
+    assert.equal(Number(n), 1);
+  });
+
+  test("dashboard, reports (monthly, yearly, amount-wise, member-wise) and the PDF export", async () => {
+    const dash = await api("fundingDashboard", [`?year=${NOW.year}`], admin);
+    assert.equal(dash.status, 200, JSON.stringify(dash.body));
+    assert.equal(dash.body.months.length, 12);
+    assert.ok(dash.body.pendingVerification.count >= 1);
+    const report = await api("fundingReport", [`?year=${NOW.year}`], admin);
+    assert.equal(report.status, 200);
+    const me = report.body.members.find((row) => row.userId === IDS.memberUser);
+    assert.ok(me, JSON.stringify(report.body.members));
+    assert.equal(me.months.length, 12);
+    assert.ok("500" in report.body.total.byAmount && "1000" in report.body.total.byAmount);
+    const pdf = await api("fundingReportPdf", [`?year=${NOW.year}`], admin).buffer(true);
+    assert.deepEqual([pdf.status, pdf.headers["content-type"], String(pdf.body).slice(0, 5)], [200, "application/pdf", "%PDF-"]);
+    const audit = await api("fundingAudit", [], admin);
+    assert.ok(audit.body.total >= 10);
+    assertError(await api("fundingReport", [`?year=${NOW.year}`], member), 403, /Admin access required/);
+  });
+
+  test("settings: amounts offered and pausing; every change is in the audit log", async () => {
+    const saved = await api("fundingSaveSettings", [], admin).send({ amounts: [1000], enabled: false });
+    assert.deepEqual([saved.status, saved.body.amounts, saved.body.enabled], [200, [1000], false], JSON.stringify(saved.body));
+    const month = back(4);
+    assertError(await order({ amount: 1000, year: month.year, month: month.month }), 409, /paused/);
+    await api("fundingSaveSettings", [], admin).send({ enabled: true });
+    assertError(await order({ amount: 500, year: month.year, month: month.month }), 400, /not offered/);
+    assertError(await api("fundingSaveSettings", [], admin).send({ amounts: [700] }), 400, /₹500 or ₹1,000/);
+    await api("fundingSaveSettings", [], admin)
+      .send({ amounts: [500, 1000] })
+      .expect(200);
+    const logs = await api("fundingAudit", [], admin);
+    assert.ok(logs.body.rows.some((log) => log.action === "SETTINGS_UPDATED"));
   });
 });
