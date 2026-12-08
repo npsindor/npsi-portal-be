@@ -100,7 +100,15 @@ export const configureApp = (app: NestExpressApplication): void => {
       credentials: true,
     }),
   );
-  app.use(express.json({ limit: "2mb" }));
+  // The payment gateway's webhook is signed over its exact bytes: keep them (only for that route).
+  app.use(
+    express.json({
+      limit: "2mb",
+      verify: (request: Request & { rawBody?: Buffer }, _response, buffer) => {
+        if (request.originalUrl?.includes("/npsi-funding/webhooks/")) request.rawBody = Buffer.from(buffer);
+      },
+    }),
+  );
   app.use(limitJsonDepth);
   app.use(expressErrorHandler);
   // Each Hostinger deploy is a new version folder; uploads stored inside it vanish on the next deploy.

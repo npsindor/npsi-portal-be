@@ -124,6 +124,26 @@ const v1 = {
   update: (entity, id) => ["PATCH", `/api/v1/${RESOURCES[entity]}/${id}`],
   remove: (entity, id) => ["DELETE", `/api/v1/${RESOURCES[entity]}/${id}`],
   review: (entity, id) => ["POST", `/api/v1/${RESOURCES[entity]}/${id}/review`],
+  // NPSI Funding
+  fundingMe: (qs = "") => ["GET", `/api/v1/npsi-funding/me${qs}`],
+  fundingOrder: () => ["POST", "/api/v1/npsi-funding/orders"],
+  fundingVerify: (id) => ["POST", `/api/v1/npsi-funding/orders/${id}/verifications`],
+  fundingFailure: (id) => ["POST", `/api/v1/npsi-funding/orders/${id}/failures`],
+  fundingSimulated: (id) => ["POST", `/api/v1/npsi-funding/orders/${id}/simulated-payments`],
+  fundingReceipt: (id) => ["GET", `/api/v1/npsi-funding/payments/${id}/receipt`],
+  fundingWebhook: () => ["POST", "/api/v1/npsi-funding/webhooks/razorpay"],
+  fundingDashboard: (qs = "") => ["GET", `/api/v1/npsi-funding/admin/dashboard${qs}`],
+  fundingPayments: (qs = "") => ["GET", `/api/v1/npsi-funding/admin/payments${qs}`],
+  fundingPayment: (id) => ["GET", `/api/v1/npsi-funding/admin/payments/${id}`],
+  fundingReview: (id) => ["POST", `/api/v1/npsi-funding/admin/payments/${id}/reviews`],
+  fundingAdjust: (id) => ["POST", `/api/v1/npsi-funding/admin/payments/${id}/adjustments`],
+  fundingReconcile: (id) => ["POST", `/api/v1/npsi-funding/admin/payments/${id}/reconciliations`],
+  fundingAdminReceipt: (id) => ["GET", `/api/v1/npsi-funding/admin/payments/${id}/receipt`],
+  fundingReport: (qs = "") => ["GET", `/api/v1/npsi-funding/admin/reports${qs}`],
+  fundingReportPdf: (qs = "") => ["GET", `/api/v1/npsi-funding/admin/reports/pdf${qs}`],
+  fundingAudit: (qs = "") => ["GET", `/api/v1/npsi-funding/admin/audit-logs${qs}`],
+  fundingSettings: () => ["GET", "/api/v1/npsi-funding/admin/settings"],
+  fundingSaveSettings: () => ["PUT", "/api/v1/npsi-funding/admin/settings"],
 };
 
 export const API = v1;

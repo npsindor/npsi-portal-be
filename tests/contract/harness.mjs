@@ -199,6 +199,10 @@ export const setup = async () => {
       SMTP_PORT: "",
       SMTP_FROM: "",
       RECAPTCHA_SECRET_KEY: "",
+      // NPSI Funding: no Razorpay keys (the simulated gateway is used), but signed webhooks are tested.
+      RAZORPAY_KEY_ID: "",
+      RAZORPAY_KEY_SECRET: "",
+      RAZORPAY_WEBHOOK_SECRET: "contract-webhook-secret",
       ADMIN_LOGIN_CODE: "false",
       BIRTHDAY_GREETINGS_JOB: "false",
       ADMIN_NOTIFICATION_EMAILS: "admin-notify@test.local",

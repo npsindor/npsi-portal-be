@@ -8537,6 +8537,898 @@
         ]
       }
     },
+    "/api/v1/npsi-funding/me": {
+      "get": {
+        "operationId": "NpsiFundingController_mine",
+        "parameters": [
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ eligible, reason, enabled, amounts, gateway, member, currentPeriod, year, months[], payments[] }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My NPSI Funding: whether I may pay, the amounts, the year's months (approved / pending / rejected / not paid) and my payments",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders": {
+      "post": {
+        "description": "The member, member id and family id come from the login, never from the request. Same idempotencyKey → same order.",
+        "operationId": "NpsiFundingController_createOrder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ payment, checkout: { gateway, keyId, orderId, amountPaise, currency, name, description, prefill } }"
+          },
+          "400": {
+            "description": "Amount or month not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a Core Team member (or not a registered member, per the settings)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This month is already paid, or contributions are paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No payment gateway configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a contribution (₹500 or ₹1,000) for a month: creates the gateway order and returns what Checkout needs",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders/{id}/verifications": {
+      "post": {
+        "operationId": "NpsiFundingController_verify",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Signature invalid, or the payment does not match the order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Checkout's answer: the signature and the gateway's own record are checked server-side; the payment becomes PAID (awaiting approval)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders/{id}/failures": {
+      "post": {
+        "operationId": "NpsiFundingController_fail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentFailureDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Checkout failed or was closed: the unpaid order is closed so the month can be paid again",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders/{id}/simulated-payments": {
+      "post": {
+        "operationId": "NpsiFundingController_simulated",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Not the simulated gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Development / test servers without Razorpay keys only: the simulated gateway's successful payment (then sent to verifications)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/payments/{id}/receipt": {
+      "get": {
+        "operationId": "NpsiFundingController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not approved yet",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "PDF receipt of my approved contribution",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/webhooks/razorpay": {
+      "post": {
+        "description": "Each event id is acted on once. Not for clients.",
+        "operationId": "NpsiFundingController_webhook",
+        "parameters": [],
+        "responses": {
+          "400": {
+            "description": "Invalid signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Razorpay webhook (payment.captured, order.paid, payment.failed, refund.processed), signed with RAZORPAY_WEBHOOK_SECRET",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/dashboard": {
+      "get": {
+        "operationId": "NpsiFundingController_dashboard",
+        "parameters": [
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: the year's totals, this month, pending verification and recent payments",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments": {
+      "get": {
+        "operationId": "NpsiFundingController_payments",
+        "parameters": [
+          {
+            "name": "approval",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "NOT_REQUIRED"
+              ]
+            }
+          },
+          {
+            "name": "payment",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "CREATED",
+                "PAID",
+                "FAILED",
+                "ABANDONED",
+                "REFUNDED",
+                "PARTIALLY_REFUNDED"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "description": "Default PAYMENT",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PAYMENT",
+                "REFUND",
+                "REVERSAL"
+              ]
+            }
+          },
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          },
+          {
+            "name": "month",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 12,
+              "type": "number"
+            }
+          },
+          {
+            "name": "amount",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "enum": [
+                500,
+                1000
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Name, mobile, email, member / family id, reference or gateway id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "paidAt",
+                "amount",
+                "memberName",
+                "period",
+                "reference"
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 500,
+              "default": 25,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ rows[], total, page, pageSize, totalAmount, totalRefunded }"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: payments, searchable, sortable and filterable (approval, payment status, kind, year, month, amount)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}": {
+      "get": {
+        "operationId": "NpsiFundingController_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: one payment with its refunds / reversals, audit log and the member's history",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/reviews": {
+      "post": {
+        "operationId": "NpsiFundingController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Rejection reason missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not in a state that can be approved / rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: approve a verified payment, or reject it (reason required); the member is notified",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/adjustments": {
+      "post": {
+        "operationId": "NpsiFundingController_adjust",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Reason missing or amount too high",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a paid payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: refund (through the gateway) or record a reversal; an adjustment record with a negative amount is added",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/reconciliations": {
+      "post": {
+        "operationId": "NpsiFundingController_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentFailureDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: check an open order's payment with the gateway (by its razorpay_payment_id) and record it if captured",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/receipt": {
+      "get": {
+        "operationId": "NpsiFundingController_adminReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: a member's receipt",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/reports": {
+      "get": {
+        "operationId": "NpsiFundingController_report",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: monthly and yearly totals, amount-wise collection and member-wise history for a year",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/reports/pdf": {
+      "get": {
+        "operationId": "NpsiFundingController_reportPdf",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: the year's report as a PDF",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/audit-logs": {
+      "get": {
+        "operationId": "NpsiFundingController_audit",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: the audit log (all, or one payment's)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/settings": {
+      "get": {
+        "operationId": "NpsiFundingController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: funding settings and the gateway's state (test / live, webhook)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      },
+      "put": {
+        "operationId": "NpsiFundingController_updateSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FundingSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: turn contributions on / off, the amounts offered, who may pay, purpose and receipt note",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
     "/api/v1/blood-help/summary": {
       "get": {
         "operationId": "BloodHelpController_summary",
@@ -21757,6 +22649,149 @@
           "message",
           "consent"
         ]
+      },
+      "CreateOrderDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "enum": [
+              500,
+              1000
+            ],
+            "example": 500
+          },
+          "year": {
+            "type": "number",
+            "example": 2026,
+            "description": "Default: the current month (India time)"
+          },
+          "month": {
+            "type": "number",
+            "example": 12,
+            "minimum": 1,
+            "maximum": 12
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "description": "Idempotency key (a UUID per click): the same key returns the same order"
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "VerifyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "gatewayPaymentId": {
+            "type": "string",
+            "description": "razorpay_payment_id from Checkout"
+          },
+          "gatewaySignature": {
+            "type": "string",
+            "description": "razorpay_signature from Checkout"
+          }
+        },
+        "required": [
+          "gatewayPaymentId",
+          "gatewaySignature"
+        ]
+      },
+      "PaymentFailureDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Payment cancelled by the member."
+          },
+          "gatewayPaymentId": {
+            "type": "string",
+            "description": "razorpay_payment_id of the failed attempt, if any"
+          }
+        }
+      },
+      "ReviewPaymentDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required when rejecting"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "AdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "REFUND",
+              "REVERSAL"
+            ],
+            "description": "REFUND: money sent back through the gateway; REVERSAL: recorded only (e.g. a bank chargeback)"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Rupees; default: everything not yet refunded"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reason"
+        ]
+      },
+      "FundingSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "amounts": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "enum": [
+                500,
+                1000
+              ]
+            }
+          },
+          "eligibility": {
+            "type": "string",
+            "enum": [
+              "CORE_TEAM",
+              "ALL_MEMBERS"
+            ],
+            "description": "Who may pay: Core Team members only, or every registered family member"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "receiptNote": {
+            "type": "string"
+          }
+        }
       },
       "DonorDto": {
         "type": "object",

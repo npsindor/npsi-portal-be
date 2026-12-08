@@ -28,6 +28,7 @@ import { HomeMembersModule } from "./home-members/home-members.controller.js";
 import { LookupsModule } from "./lookups/lookups.module.js";
 import { MeModule } from "./me/me.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
+import { NpsiFundingModule } from "./npsi-funding/npsi-funding.controller.js";
 import { PageBlocksModule } from "./page-blocks/page-blocks.module.js";
 import { PrinciplesModule } from "./principles/principles.module.js";
 import { RegistrationsModule } from "./registrations/registrations.controller.js";
@@ -63,6 +64,7 @@ import { UploadsModule } from "./uploads/uploads.module.js";
     SehatModule,
     SafarModule,
     RoomHuntingModule,
+    NpsiFundingModule,
     BloodHelpModule,
     AuditLogsModule,
     HomeMembersModule,
