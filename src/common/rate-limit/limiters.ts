@@ -37,3 +37,7 @@ export const homeListLimiter = limiter(15 * 60 * 1000, 300);
 export const feedbackLimiter = limiter(15 * 60 * 1000, 10);
 // Birthday wishes from the home page (public or logged in): a few wishes for several people, not a flood.
 export const birthdayWishLimiter = limiter(15 * 60 * 1000, 20);
+// NPSI Funding: starting / verifying / closing payments (a member needs a few per month; this stops scripted abuse),
+// and the gateway's webhook (Razorpay retries, but never hundreds a minute from one address).
+export const fundingPayLimiter = limiter(15 * 60 * 1000, 60);
+export const fundingWebhookLimiter = limiter(60 * 1000, 300);

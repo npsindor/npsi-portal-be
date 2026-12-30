@@ -111,6 +111,28 @@ export class MessagingService {
     return null;
   }
 
+  // Community alerts (owner, 2026-12-30): how an alert reaches a mobile — "SMS" when its DLT flow is set up, else
+  // "WHATSAPP" (the notice template with the full text), else null.
+  alertChannel(smsTemplateId: string | undefined): "SMS" | "WHATSAPP" | null {
+    const m = this.config.msg91;
+    if (m.authKey && smsTemplateId) return "SMS";
+    if (this.whatsappReady && m.noticeTemplate) return "WHATSAPP";
+    return null;
+  }
+
+  // Sends one alert: the DLT flow with its variables (each cut to 30 characters, the usual DLT variable limit), or the
+  // WhatsApp notice with the full text.
+  async sendAlert(mobile10: string, smsTemplateId: string | undefined, vars: Record<string, string>, text: string): Promise<boolean> {
+    if (!/^[6-9]\d{9}$/.test(mobile10)) return false;
+    const channel = this.alertChannel(smsTemplateId);
+    if (channel === "SMS") {
+      const values = Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, String(value).slice(0, 30)]));
+      return this.post("/flow/", { template_id: smsTemplateId, short_url: "0", recipients: [{ mobiles: `91${mobile10}`, ...values }] });
+    }
+    if (channel === "WHATSAPP") return this.sendNotice(mobile10, text);
+    return false;
+  }
+
   // WhatsApp document message with the registration certificate (an approved MSG91 template with a document header,
   // MSG91_WHATSAPP_CERTIFICATE_TEMPLATE, body variable = the member's name). False when not set up or not delivered.
   certificateReady(): boolean {

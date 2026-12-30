@@ -172,14 +172,36 @@ export class AuthService {
       if (!EMAIL_PATTERN.test(email)) throw new ApiError(400, "A valid email address is required.");
       const user = await this.users.findByEmail(email);
       if (user?.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
-      // Every email gets a code (an existing account logs in, a new email signs up), so the answer shows nothing about
-      // which emails are registered.
-      return { ok: true, ...(await this.emailCodes.send(email, "LOGIN")) };
+      // Every email gets a code (an existing account logs in, a new email signs up). An existing account with a verified
+      // mobile also gets a code there, so either one logs in (owner, 2026-12-30).
+      const other = user?.phoneVerified && /^[6-9]\d{9}$/.test(normalizeMobile(user.phone)) ? normalizeMobile(user.phone) : null;
+      return this.sendLoginCodes(() => this.emailCodes.send(email, "LOGIN"), "EMAIL", other ? () => this.mobileOtp.send(other, "LOGIN") : null);
     }
     const mobile = validMobile(body?.mobile);
     const user = await this.users.findByMobile(mobile);
     if (user?.role === "admin") throw new ApiError(403, ADMIN_USE_PASSWORD);
-    return { ok: true, ...(await this.mobileOtp.send(mobile, "LOGIN")) };
+    const otherEmail = user?.email?.trim().toLowerCase() || null;
+    return this.sendLoginCodes(() => this.mobileOtp.send(mobile, "LOGIN"), "MOBILE", otherEmail ? () => this.emailCodes.send(otherEmail, "LOGIN") : null);
+  }
+
+  // Log in with one code (owner, 2026-12-30): the contact typed gets a code and, for an existing account, its other
+  // contact (its own login email / verified mobile) gets its own code too; either code then logs in. Each contact has its
+  // own code, never a copy of the other's (security finding 34), and only a contact that can already log in by itself
+  // gets one. The typed contact's failure fails the request only when the other code didn't go either.
+  private async sendLoginCodes(
+    first: () => Promise<{ channel: string; expiresInSeconds: number }>,
+    firstKind: "MOBILE" | "EMAIL",
+    second: (() => Promise<{ channel: string; expiresInSeconds: number }>) | null,
+  ): Promise<LoginCodeVo> {
+    if (!second) return { ok: true, ...(await first()) };
+    const [a, b] = await Promise.allSettled([first(), second()]);
+    if (a.status === "rejected" && b.status === "rejected") throw a.reason;
+    const secondKind = firstKind === "MOBILE" ? "EMAIL" : "MOBILE";
+    const sentTo: ("MOBILE" | "EMAIL")[] = [];
+    if (a.status === "fulfilled") sentTo.push(firstKind);
+    if (b.status === "fulfilled") sentTo.push(secondKind);
+    const sent = a.status === "fulfilled" ? a.value : (b as PromiseFulfilledResult<{ channel: string; expiresInSeconds: number }>).value;
+    return { ok: true, ...sent, sentTo };
   }
 
   // Register as a Family / Student (owner, 2026-12-07): the mobile and the email are given together and each gets its own
@@ -200,7 +222,8 @@ export class AuthService {
     return { ok: true, ...(first as { channel: string; expiresInSeconds: number }), sentTo };
   }
 
-  async verifyLoginCode(body: LoginCodeCheckDto): Promise<LoginCodeResult> {
+  // `single`: check only the contact given (the inner calls below), never the account's other one.
+  async verifyLoginCode(body: LoginCodeCheckDto, single = false): Promise<LoginCodeResult> {
     const code = String(body?.code || "").trim();
     const email = String(body?.email || "")
       .trim()
@@ -209,16 +232,42 @@ export class AuthService {
       // Both codes were sent: the mobile's is checked first, then the email's (a wrong code counts a try on each).
       const mobile = validMobile(body.mobile);
       try {
-        return await this.verifyLoginCode({ mobile, code });
+        return await this.verifyLoginCode({ mobile, code }, true);
       } catch (mobileError) {
         // Only a code problem (wrong, expired, too many tries, checker down) moves on to the email's code.
         const status = (error: unknown) => (error as { getStatus?: () => number })?.getStatus?.();
         if (![400, 429, 503].includes(status(mobileError) ?? 0)) throw mobileError;
         try {
-          return await this.verifyLoginCode({ email, code });
+          return await this.verifyLoginCode({ email, code }, true);
         } catch (emailError) {
           if (![400, 429, 503].includes(status(emailError) ?? 0)) throw emailError;
           throw mobileError;
+        }
+      }
+    }
+    // One contact typed: its code, else (an existing account) the code sent to the account's other contact.
+    if (!single) {
+      const isCodeProblem = (error: unknown) => [400, 429, 503].includes((error as { getStatus?: () => number })?.getStatus?.() ?? 0);
+      try {
+        return await this.verifyLoginCode(body, true);
+      } catch (typedError) {
+        if (!isCodeProblem(typedError)) throw typedError;
+        const user = email ? await this.users.findByEmail(email) : await this.users.findByMobile(validMobile(body?.mobile));
+        const other = !user
+          ? null
+          : email
+            ? user.phoneVerified && /^[6-9]\d{9}$/.test(normalizeMobile(user.phone))
+              ? { mobile: normalizeMobile(user.phone) }
+              : null
+            : user.email
+              ? { email: user.email.trim().toLowerCase() }
+              : null;
+        if (!other) throw typedError;
+        try {
+          return await this.verifyLoginCode({ ...other, code }, true);
+        } catch (otherError) {
+          if (!isCodeProblem(otherError)) throw otherError;
+          throw typedError;
         }
       }
     }

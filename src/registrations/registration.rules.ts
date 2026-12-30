@@ -8,6 +8,7 @@ export const FEE_TYPES: Record<RegistrationType, string> = { FAMILY: "Family Reg
 // Current address cities on the registration form ("Other" = a city not listed). CITY_STATES gives each its state.
 export const CITIES = [
   "Indore",
+  "Khargone",
   "Ujjain",
   "Dewas",
   "Ratlam",
@@ -33,6 +34,13 @@ export const CITY_STATES: Record<string, string> = {
   Delhi: "Delhi",
 };
 // The state of a listed city: Madhya Pradesh unless CITY_STATES says otherwise; null for "Other".
+// Khargone (owner, 2026-12-15, 2026-12-30): a family living in Khargone district picks its village from the community's
+// villages that the super admin keeps (address-options/villages.ts; the form's Village select, sent as the area), the
+// district is Khargone, and the full village address is written out ("Subhash Patidar, Village Ghughari, Distt. Khargone").
+export const KHARGONE = "Khargone";
+export const KHARGONE_VILLAGE_ERROR = "Choose your village in Khargone district from the list.";
+export const KHARGONE_ADDRESS_MIN = 10;
+export const KHARGONE_ADDRESS_ERROR = "Write your full village address (name or house, village, district).";
 export const stateOfCity = (city: string): string | null => (city === "Other" ? null : (CITY_STATES[city] ?? "Madhya Pradesh"));
 export const GENDERS = ["Male", "Female", "Other"] as const;
 export const PAYMENT_DECISIONS = ["VERIFIED", "REJECTED", "REFUND_REQUESTED", "REFUND_PROCESSING", "REFUNDED", "REFUND_REJECTED"] as const;

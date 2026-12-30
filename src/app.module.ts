@@ -8,9 +8,11 @@ import { AuditLogsModule } from "./audit-logs/audit-logs.controller.js";
 import { AuthModule } from "./auth/auth.module.js";
 import { BirthdayGreetingsModule } from "./birthday-greetings/birthday-greetings.controller.js";
 import { BirthdayWishesModule } from "./birthday-wishes/birthday-wishes.module.js";
+import { BloodDonationsModule } from "./blood-donations/blood-donations.controller.js";
 import { BloodHelpModule } from "./blood-help/blood-help.controller.js";
 import { CertificatesModule } from "./certificates/certificates.controller.js";
 import { CommonModule } from "./common/common.module.js";
+import { CommunityAlertsModule } from "./community-alerts/community-alerts.controller.js";
 import { CommunityPostsModule } from "./community-posts/community-posts.module.js";
 import { AppConfigModule } from "./config/config.module.js";
 import { ContactInfoModule } from "./contact-info/contact-info.module.js";
@@ -28,6 +30,7 @@ import { HomeMembersModule } from "./home-members/home-members.controller.js";
 import { LookupsModule } from "./lookups/lookups.module.js";
 import { MeModule } from "./me/me.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
+import { NpsiFundingModule } from "./npsi-funding/npsi-funding.controller.js";
 import { PageBlocksModule } from "./page-blocks/page-blocks.module.js";
 import { PrinciplesModule } from "./principles/principles.module.js";
 import { RegistrationsModule } from "./registrations/registrations.controller.js";
@@ -46,6 +49,7 @@ import { StudentApplicationsModule } from "./student-applications/student-applic
 import { StudentsModule } from "./students/students.module.js";
 import { TransactionsModule } from "./transactions/transactions.module.js";
 import { TransferRequestsModule } from "./transfer-requests/transfer-requests.module.js";
+import { TravelRequestsModule } from "./travel-requests/travel-requests.controller.js";
 import { UploadsModule } from "./uploads/uploads.module.js";
 
 @Module({
@@ -63,7 +67,11 @@ import { UploadsModule } from "./uploads/uploads.module.js";
     SehatModule,
     SafarModule,
     RoomHuntingModule,
+    NpsiFundingModule,
     BloodHelpModule,
+    BloodDonationsModule,
+    CommunityAlertsModule,
+    TravelRequestsModule,
     AuditLogsModule,
     HomeMembersModule,
     BirthdayWishesModule,

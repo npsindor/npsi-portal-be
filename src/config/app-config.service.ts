@@ -85,6 +85,10 @@ export class AppConfigService {
       // goes in the variable MSG91_SMS_BIRTHDAY_VAR (default "name").
       smsBirthdayTemplateId: this.get("MSG91_SMS_BIRTHDAY_TEMPLATE_ID"),
       smsBirthdayVar: this.get("MSG91_SMS_BIRTHDAY_VAR") || "name",
+      // Community alerts by SMS: DLT-approved MSG91 flows. Blood: variables group, hospital, city, phone, ref.
+      // Travel: variables name, to, date, pickup, phone. Without them the alert goes by WhatsApp (notice template).
+      smsBloodTemplateId: this.get("MSG91_SMS_BLOOD_TEMPLATE_ID"),
+      smsTravelTemplateId: this.get("MSG91_SMS_TRAVEL_TEMPLATE_ID"),
       // WhatsApp template (document header + the member's name) for sending the registration certificate.
       certificateTemplate: this.get("MSG91_WHATSAPP_CERTIFICATE_TEMPLATE"),
       // The WhatsApp business number registration certificates are sent from (Sangathan's choice: +91 91798 56878);
@@ -92,10 +96,25 @@ export class AppConfigService {
       certificateNumber: (this.get("MSG91_WHATSAPP_CERTIFICATE_NUMBER") || "919179856878").replace(/\D/g, ""),
     };
   }
+  // Community alerts (blood requirement, travel request) to every family head / donor. Off unless the server sets
+  // COMMUNITY_ALERTS_ENABLED=true, so local and test servers only count who would get them (DRY_RUN).
+  get communityAlertsEnabled(): boolean {
+    return this.get("COMMUNITY_ALERTS_ENABLED") === "true";
+  }
   // Payment screenshots hold bank details: kept outside the public uploads folder.
   get paymentsDir(): string {
     const dir = this.get("PAYMENTS_PRIVATE_DIR");
     return dir ? path.resolve(dir) : path.join(path.dirname(this.uploadsDir), `${path.basename(this.uploadsDir)}-payments-private`);
+  }
+  // NPSI Funding's payment gateway. Test keys (rzp_test_…) take test payments only; live keys are added on the server
+  // when the Sangathan's Razorpay account is approved. No keys: the module offers no online payment, except on a
+  // developer machine / test server, where a built-in simulated gateway stands in (never in production).
+  get razorpay() {
+    return {
+      keyId: this.get("RAZORPAY_KEY_ID") || undefined,
+      keySecret: this.get("RAZORPAY_KEY_SECRET") || undefined,
+      webhookSecret: this.get("RAZORPAY_WEBHOOK_SECRET") || undefined,
+    };
   }
   get smtp() {
     const port = Number(this.get("SMTP_PORT") || 587);

@@ -5683,6 +5683,7 @@
               "type": "string",
               "enum": [
                 "Indore",
+                "Khargone",
                 "Ujjain",
                 "Dewas",
                 "Ratlam",
@@ -5827,6 +5828,7 @@
               "type": "string",
               "enum": [
                 "Indore",
+                "Khargone",
                 "Ujjain",
                 "Dewas",
                 "Ratlam",
@@ -8537,6 +8539,898 @@
         ]
       }
     },
+    "/api/v1/npsi-funding/me": {
+      "get": {
+        "operationId": "NpsiFundingController_mine",
+        "parameters": [
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ eligible, reason, enabled, amounts, gateway, member, currentPeriod, year, months[], payments[] }"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My NPSI Funding: whether I may pay, the amounts, the year's months (approved / pending / rejected / not paid) and my payments",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders": {
+      "post": {
+        "description": "The member, member id and family id come from the login, never from the request. Same idempotencyKey → same order.",
+        "operationId": "NpsiFundingController_createOrder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ payment, checkout: { gateway, keyId, orderId, amountPaise, currency, name, description, prefill } }"
+          },
+          "400": {
+            "description": "Amount or month not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a Core Team member (or not a registered member, per the settings)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This month is already paid, or contributions are paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No payment gateway configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Start a contribution (₹500 or ₹1,000) for a month: creates the gateway order and returns what Checkout needs",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders/{id}/verifications": {
+      "post": {
+        "operationId": "NpsiFundingController_verify",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Signature invalid, or the payment does not match the order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Checkout's answer: the signature and the gateway's own record are checked server-side; the payment becomes PAID (awaiting approval)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders/{id}/failures": {
+      "post": {
+        "operationId": "NpsiFundingController_fail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentFailureDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Checkout failed or was closed: the unpaid order is closed so the month can be paid again",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/orders/{id}/simulated-payments": {
+      "post": {
+        "operationId": "NpsiFundingController_simulated",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Not the simulated gateway",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Development / test servers without Razorpay keys only: the simulated gateway's successful payment (then sent to verifications)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/payments/{id}/receipt": {
+      "get": {
+        "operationId": "NpsiFundingController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not approved yet",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "PDF receipt of my approved contribution",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/webhooks/razorpay": {
+      "post": {
+        "description": "Each event id is acted on once. Not for clients.",
+        "operationId": "NpsiFundingController_webhook",
+        "parameters": [],
+        "responses": {
+          "400": {
+            "description": "Invalid signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Razorpay webhook (payment.captured, order.paid, payment.failed, refund.processed), signed with RAZORPAY_WEBHOOK_SECRET",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/dashboard": {
+      "get": {
+        "operationId": "NpsiFundingController_dashboard",
+        "parameters": [
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: the year's totals, this month, pending verification and recent payments",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments": {
+      "get": {
+        "operationId": "NpsiFundingController_payments",
+        "parameters": [
+          {
+            "name": "approval",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "NOT_REQUIRED"
+              ]
+            }
+          },
+          {
+            "name": "payment",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "CREATED",
+                "PAID",
+                "FAILED",
+                "ABANDONED",
+                "REFUNDED",
+                "PARTIALLY_REFUNDED"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "description": "Default PAYMENT",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "PAYMENT",
+                "REFUND",
+                "REVERSAL"
+              ]
+            }
+          },
+          {
+            "name": "year",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          },
+          {
+            "name": "month",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 12,
+              "type": "number"
+            }
+          },
+          {
+            "name": "amount",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number",
+              "enum": [
+                500,
+                1000
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Name, mobile, email, member / family id, reference or gateway id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "createdAt",
+                "paidAt",
+                "amount",
+                "memberName",
+                "period",
+                "reference"
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 500,
+              "default": 25,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ rows[], total, page, pageSize, totalAmount, totalRefunded }"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: payments, searchable, sortable and filterable (approval, payment status, kind, year, month, amount)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}": {
+      "get": {
+        "operationId": "NpsiFundingController_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: one payment with its refunds / reversals, audit log and the member's history",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/reviews": {
+      "post": {
+        "operationId": "NpsiFundingController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Rejection reason missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not in a state that can be approved / rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: approve a verified payment, or reject it (reason required); the member is notified",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/adjustments": {
+      "post": {
+        "operationId": "NpsiFundingController_adjust",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "Reason missing or amount too high",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a paid payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: refund (through the gateway) or record a reversal; an adjustment record with a negative amount is added",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/reconciliations": {
+      "post": {
+        "operationId": "NpsiFundingController_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentFailureDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: check an open order's payment with the gateway (by its razorpay_payment_id) and record it if captured",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/payments/{id}/receipt": {
+      "get": {
+        "operationId": "NpsiFundingController_adminReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: a member's receipt",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/reports": {
+      "get": {
+        "operationId": "NpsiFundingController_report",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: monthly and yearly totals, amount-wise collection and member-wise history for a year",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/reports/pdf": {
+      "get": {
+        "operationId": "NpsiFundingController_reportPdf",
+        "parameters": [
+          {
+            "name": "year",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": 2026,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: the year's report as a PDF",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/audit-logs": {
+      "get": {
+        "operationId": "NpsiFundingController_audit",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: the audit log (all, or one payment's)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
+    "/api/v1/npsi-funding/admin/settings": {
+      "get": {
+        "operationId": "NpsiFundingController_settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: funding settings and the gateway's state (test / live, webhook)",
+        "tags": [
+          "NPSI Funding"
+        ]
+      },
+      "put": {
+        "operationId": "NpsiFundingController_updateSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FundingSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Super admin: turn contributions on / off, the amounts offered, who may pay, purpose and receipt note",
+        "tags": [
+          "NPSI Funding"
+        ]
+      }
+    },
     "/api/v1/blood-help/summary": {
       "get": {
         "operationId": "BloodHelpController_summary",
@@ -9202,6 +10096,707 @@
         ]
       }
     },
+    "/api/v1/blood-donations/me": {
+      "get": {
+        "operationId": "BloodDonationsController_mine",
+        "parameters": [],
+        "responses": {
+          "403": {
+            "description": "BLOOD_MEMBERS_ONLY: not a registered community member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: the form's starting values (name, mobile, email, group, postal address) and my reported donations",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations": {
+      "post": {
+        "operationId": "BloodDonationsController_report",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BloodDonationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The report, PENDING"
+          },
+          "400": {
+            "description": "Missing or invalid field, date not within the last 180 days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A donation on this date was already reported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: report a blood donation (I donated); the admin confirms it and the certificate is issued",
+        "tags": [
+          "Blood donations"
+        ]
+      },
+      "get": {
+        "operationId": "BloodDonationsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "CONFIRMED",
+                "REJECTED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: all reported donations (optionally by status) with counts",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/review": {
+      "post": {
+        "operationId": "BloodDonationsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonationReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ donation, email, whatsapp }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: confirm (certificate number, email / WhatsApp) or reject (reason required)",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/courier": {
+      "patch": {
+        "operationId": "BloodDonationsController_courier",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourierDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not confirmed yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: printed / dispatched / delivered, courier name, tracking number, postal address",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/certificate": {
+      "get": {
+        "operationId": "BloodDonationsController_certificate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not confirmed yet",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The Blood Donation Certificate (PDF): the admin, or the donor for their own confirmed donation",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/certificate-emails": {
+      "post": {
+        "operationId": "BloodDonationsController_email",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ sent, to, detail }"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: email the certificate (PDF attached) now",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/certificate-whatsapp": {
+      "post": {
+        "operationId": "BloodDonationsController_whatsapp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateWhatsappDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ sent, detail }"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: send by WhatsApp (API, when set up), or record that it was shared by hand (manual: true)",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donation-files/{token}": {
+      "get": {
+        "operationId": "BloodDonationFilesController_file",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public: a blood donation certificate PDF by its random link token",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/community-alerts": {
+      "get": {
+        "operationId": "CommunityAlertsController_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BLOOD_REQUEST",
+                "TRAVEL_REQUEST"
+              ]
+            }
+          },
+          {
+            "name": "sourceId",
+            "required": false,
+            "in": "query",
+            "description": "Only the alerts of one blood / travel request",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ enabled, alerts }"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Latest community alerts: kind, request, recipients, emails / mobiles sent and failed, DRY_RUN when sending is off",
+        "tags": [
+          "Community alerts"
+        ]
+      }
+    },
+    "/api/v1/travel-requests/me": {
+      "get": {
+        "operationId": "TravelRequestsController_mine",
+        "parameters": [],
+        "responses": {
+          "403": {
+            "description": "TRAVEL_MEMBERS_ONLY: not a registered family member or student",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: the form's starting values (name, mobile) and my travel requests",
+        "tags": [
+          "Travel help"
+        ]
+      }
+    },
+    "/api/v1/travel-requests": {
+      "post": {
+        "operationId": "TravelRequestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TravelRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{ request, alert: { recipients, mode } }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too many open requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 3 requests in 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: ask for travel help; every family head gets it by email and SMS / WhatsApp",
+        "tags": [
+          "Travel help"
+        ]
+      },
+      "get": {
+        "operationId": "TravelRequestsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: all travel requests",
+        "tags": [
+          "Travel help"
+        ]
+      }
+    },
+    "/api/v1/travel-requests/{id}/status": {
+      "post": {
+        "operationId": "TravelRequestsController_setStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TravelStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: close my request (found a ride) or cancel it",
+        "tags": [
+          "Travel help"
+        ]
+      }
+    },
     "/api/v1/audit-logs": {
       "get": {
         "operationId": "AuditLogsController_list",
@@ -9316,6 +10911,24 @@
           }
         },
         "summary": "Public: name, village and photo of the family heads shown on the home page, A to Z by name (no ids or contacts)",
+        "tags": [
+          "Home page"
+        ]
+      }
+    },
+    "/api/v1/home-members/khargone-family-heads": {
+      "get": {
+        "operationId": "HomeMembersController_khargoneFamilyHeads",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "[{ id, name, place, photoUrl }]"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "summary": "Public: name, village and photo of the heads of families living in Khargone district (its 63 community villages), A to Z (no ids or contacts)",
         "tags": [
           "Home page"
         ]
@@ -16120,6 +17733,7 @@
             "type": "string",
             "enum": [
               "Indore",
+              "Khargone",
               "Ujjain",
               "Dewas",
               "Ratlam",
@@ -21758,6 +23372,149 @@
           "consent"
         ]
       },
+      "CreateOrderDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "enum": [
+              500,
+              1000
+            ],
+            "example": 500
+          },
+          "year": {
+            "type": "number",
+            "example": 2026,
+            "description": "Default: the current month (India time)"
+          },
+          "month": {
+            "type": "number",
+            "example": 12,
+            "minimum": 1,
+            "maximum": 12
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "description": "Idempotency key (a UUID per click): the same key returns the same order"
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "VerifyPaymentDto": {
+        "type": "object",
+        "properties": {
+          "gatewayPaymentId": {
+            "type": "string",
+            "description": "razorpay_payment_id from Checkout"
+          },
+          "gatewaySignature": {
+            "type": "string",
+            "description": "razorpay_signature from Checkout"
+          }
+        },
+        "required": [
+          "gatewayPaymentId",
+          "gatewaySignature"
+        ]
+      },
+      "PaymentFailureDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Payment cancelled by the member."
+          },
+          "gatewayPaymentId": {
+            "type": "string",
+            "description": "razorpay_payment_id of the failed attempt, if any"
+          }
+        }
+      },
+      "ReviewPaymentDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required when rejecting"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "AdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "REFUND",
+              "REVERSAL"
+            ],
+            "description": "REFUND: money sent back through the gateway; REVERSAL: recorded only (e.g. a bank chargeback)"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Rupees; default: everything not yet refunded"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "reason"
+        ]
+      },
+      "FundingSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "amounts": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "enum": [
+                500,
+                1000
+              ]
+            }
+          },
+          "eligibility": {
+            "type": "string",
+            "enum": [
+              "CORE_TEAM",
+              "ALL_MEMBERS"
+            ],
+            "description": "Who may pay: Core Team members only, or every registered family member"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "receiptNote": {
+            "type": "string"
+          }
+        }
+      },
       "DonorDto": {
         "type": "object",
         "properties": {
@@ -21837,6 +23594,37 @@
           "contactPhone": {
             "type": "string"
           },
+          "component": {
+            "type": "string",
+            "enum": [
+              "WHOLE_BLOOD",
+              "PRBC",
+              "PLATELETS",
+              "SDP",
+              "PLASMA"
+            ],
+            "default": "WHOLE_BLOOD",
+            "description": "What is needed"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "URGENT",
+              "EMERGENCY"
+            ],
+            "default": "NORMAL"
+          },
+          "neededBy": {
+            "type": "string",
+            "example": "2027-01-05",
+            "description": "Needed by (YYYY-MM-DD), today up to 60 days ahead"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Ward / bed, patient condition, timings — anything donors should know"
+          },
           "lang": {
             "type": "string",
             "enum": [
@@ -21902,6 +23690,202 @@
           "note": {
             "type": "string",
             "description": "How it was verified (call / WhatsApp with the requester)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "BloodDonationDto": {
+        "type": "object",
+        "properties": {
+          "donorName": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "description": "Where the certificate is emailed"
+          },
+          "bloodGroup": {
+            "type": "string",
+            "enum": [
+              "A+",
+              "A-",
+              "B+",
+              "B-",
+              "AB+",
+              "AB-",
+              "O+",
+              "O-"
+            ]
+          },
+          "donatedOn": {
+            "type": "string",
+            "example": "2026-12-28",
+            "description": "YYYY-MM-DD, today or up to 180 days back"
+          },
+          "place": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 1
+          },
+          "bloodRequestId": {
+            "type": "string",
+            "description": "The community blood request this donation answered (its id)"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "postalAddress": {
+            "type": "string"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "452001"
+          }
+        },
+        "required": [
+          "donorName",
+          "mobile",
+          "bloodGroup",
+          "donatedOn",
+          "place",
+          "city",
+          "postalAddress",
+          "pincode"
+        ]
+      },
+      "DonationReviewDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "REJECTED"
+            ]
+          },
+          "remarks": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required when rejecting"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "CourierDto": {
+        "type": "object",
+        "properties": {
+          "courierStatus": {
+            "type": "string",
+            "enum": [
+              "NOT_SENT",
+              "PRINTED",
+              "DISPATCHED",
+              "DELIVERED"
+            ]
+          },
+          "courierName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "trackingNumber": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "postalAddress": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Corrected postal address"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "452001"
+          }
+        },
+        "required": [
+          "courierStatus"
+        ]
+      },
+      "CertificateWhatsappDto": {
+        "type": "object",
+        "properties": {
+          "manual": {
+            "type": "boolean",
+            "description": "true: the admin shared it by hand (only the time is recorded)"
+          }
+        }
+      },
+      "TravelRequestDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "travelDate": {
+            "type": "string",
+            "example": "2027-01-05",
+            "description": "YYYY-MM-DD, today up to 60 days ahead"
+          },
+          "travelTime": {
+            "type": "string",
+            "example": "07:30",
+            "description": "HH:MM (24-hour), optional"
+          },
+          "fromPlace": {
+            "type": "string"
+          },
+          "toPlace": {
+            "type": "string"
+          },
+          "pickupArea": {
+            "type": "string"
+          },
+          "persons": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 1
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "name",
+          "phone",
+          "travelDate",
+          "fromPlace",
+          "toPlace",
+          "pickupArea"
+        ]
+      },
+      "TravelStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "CLOSED",
+              "CANCELLED"
+            ]
           }
         },
         "required": [
@@ -22285,15 +24269,6 @@
           "bodyLine2",
           "signatoryTitle"
         ]
-      },
-      "CertificateWhatsappDto": {
-        "type": "object",
-        "properties": {
-          "manual": {
-            "type": "boolean",
-            "description": "true: the admin shared it by hand (only the time is recorded)"
-          }
-        }
       },
       "GreetingSettingsDto": {
         "type": "object",

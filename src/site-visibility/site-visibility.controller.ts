@@ -34,6 +34,7 @@ export const HOME_SECTIONS = [
   "counters",
   "services",
   "familyHeads",
+  "khargoneFamilyHeads",
   "getStarted",
   "birthdays",
   "anniversaries",

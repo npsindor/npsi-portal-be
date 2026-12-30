@@ -2,7 +2,7 @@
 // HTTP against the built app (`npm run test:contract`). Tests run in order and
 // share one seeded database, so later tests may depend on records created earlier.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { backfillContactDigits, call, FAMILY1, FAMILY2, IDS, OTP_CODE, PASSWORDS, query, setup, TOKENS, teardown } from "./harness.mjs";
 import { API, ENTITIES } from "./paths.mjs";
@@ -1892,6 +1892,7 @@ describe("Blood Help Network: donors, requests, matching, confirmation and admin
   });
   test("a member can have at most 3 requests in progress", async () => {
     const extra = { patientName: "Limit Check", bloodGroup: "A+", units: 1, hospital: "H", city: "Indore", contactName: "C", contactPhone: "9826012345" };
+    await query("DELETE FROM community_alerts WHERE kind = 'BLOOD_REQUEST'"); // the 24-hour alert limit is tested below
     for (let i = 0; i < 3; i += 1) assert.equal((await api("bloodCreate", [], { token: TOKENS.member }).send(extra)).status, 201);
     assertError(
       await api("bloodCreate", [], { token: TOKENS.member }).send(extra),
@@ -1899,6 +1900,202 @@ describe("Blood Help Network: donors, requests, matching, confirmation and admin
       "You already have 3 blood requests in progress. Confirm one as received before adding another.",
     );
     await query("DELETE FROM blood_requests WHERE patient_name = 'Limit Check'");
+  });
+});
+
+describe("Blood requirement alerts, blood donation certificates and Travel Help (owner, 2026-12-30)", () => {
+  const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const plusDays = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const state = {};
+  const need = {
+    patientName: "Alert Patient",
+    bloodGroup: "AB-",
+    units: 2,
+    hospital: "MY Hospital",
+    city: "Khargone",
+    contactName: "Contact Person",
+    contactPhone: "9826011111",
+    component: "PLATELETS",
+    urgency: "EMERGENCY",
+    neededBy: plusDays(1),
+    notes: "Ward 4, bed 12",
+  };
+  test("blood requirement: new fields saved, and the alert to family heads + donors is recorded (DRY_RUN: sending off)", async () => {
+    await query("DELETE FROM community_alerts");
+    await query("UPDATE blood_requests SET status = 'COMPLETED' WHERE user_id = ?", [IDS.memberUser]);
+    assertError(await api("bloodCreate", [], { token: TOKENS.member }).send({ ...need, component: "BONE" }), 400, /Blood component must be one of/);
+    assertError(await api("bloodCreate", [], { token: TOKENS.member }).send({ ...need, neededBy: plusDays(-1) }), 400, /Needed by" must be a date from today/);
+    const res = await api("bloodCreate", [], { token: TOKENS.member }).send(need);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const r = res.body.request;
+    assert.deepEqual([r.component, r.urgency, r.neededBy, r.notes], ["PLATELETS", "EMERGENCY", plusDays(1), "Ward 4, bed 12"]);
+    assert.equal(res.body.alert.mode, "DRY_RUN");
+    assert.ok(res.body.alert.recipients >= 1, JSON.stringify(res.body.alert));
+    const [row] = await query("SELECT kind, source_ref, mode, status, recipients, emails_sent FROM community_alerts WHERE source_id = ?", [r.id]);
+    assert.deepEqual([row.kind, row.source_ref, row.mode, row.status, Number(row.emails_sent)], ["BLOOD_REQUEST", r.reference, "DRY_RUN", "DONE", 0]);
+    assert.equal(Number(row.recipients), res.body.alert.recipients);
+    state.bloodRequestId = r.id;
+  });
+  test("at most 3 blood requirement alerts per member in 24 hours", async () => {
+    await query("UPDATE blood_requests SET status = 'COMPLETED' WHERE user_id = ?", [IDS.memberUser]);
+    for (let i = 0; i < 2; i += 1) assert.equal((await api("bloodCreate", [], { token: TOKENS.member }).send(need)).status, 201);
+    await query("UPDATE blood_requests SET status = 'COMPLETED' WHERE user_id = ?", [IDS.memberUser]);
+    assertError(await api("bloodCreate", [], { token: TOKENS.member }).send(need), 429, /at most 3 requests in 24 hours/);
+  });
+  test("admin sees the alert log (counts only); members can't", async () => {
+    assertError(await api("communityAlerts", [], { token: TOKENS.member }), 403, /./);
+    const list = await api("communityAlerts", ["?kind=BLOOD_REQUEST"], { token: TOKENS.admin });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.equal(list.body.enabled, false);
+    assert.equal(list.body.alerts.length, 3);
+    assert.ok(!JSON.stringify(list.body).includes("@"), "no contacts in the log");
+  });
+
+  const donation = {
+    donorName: "Ravi Donor",
+    mobile: "9826055555",
+    email: "ravi.donor@example.com",
+    bloodGroup: "O-",
+    donatedOn: today,
+    place: "MY Hospital Blood Bank",
+    city: "Indore",
+    units: 1,
+    postalAddress: "12, Vijay Nagar, Indore",
+    pincode: "452010",
+  };
+  test("blood donation: members only; the form starts from the member's records", async () => {
+    assertError(await api("bloodDonationsMine"), 401, "Authentication required.");
+    assertError(await api("bloodDonationsMine", [], { token: TOKENS.noFamily }), 403, "BLOOD_MEMBERS_ONLY");
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.noFamily }).send(donation), 403, "BLOOD_MEMBERS_ONLY");
+    const mine = await api("bloodDonationsMine", [], { token: TOKENS.other });
+    assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    assert.deepEqual([mine.body.profile.bloodGroup, mine.body.profile.mobile, mine.body.donations], ["O-", "9826055555", []]);
+  });
+  test("report a donation: validation, PENDING, one per date", async () => {
+    assertError(
+      await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, donatedOn: plusDays(1) }),
+      400,
+      /today or within the last 180 days/,
+    );
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, pincode: "12" }), 400, "Enter a valid 6-digit pincode.");
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, postalAddress: "" }), 400, /Postal address is required/);
+    const res = await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, bloodRequestId: state.bloodRequestId });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(res.body.reference, /^BD-[0-9A-F]{8}$/);
+    assert.deepEqual(
+      [res.body.status, res.body.certificateNo, res.body.courierStatus, res.body.bloodRequestId],
+      ["PENDING", null, "NOT_SENT", state.bloodRequestId],
+    );
+    assert.ok(!("userId" in res.body));
+    state.donationId = res.body.id;
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.other }).send(donation), 409, "You have already reported a donation on this date.");
+    assertError(await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.other }), 409, /once the donation is confirmed/);
+    assertError(
+      await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({ courierStatus: "PRINTED" }),
+      409,
+      /once the donation is confirmed/,
+    );
+  });
+  test("admin: list, reject needs a reason, confirm gives BDC-<year>-0001 and moves the donor's last donation date", async () => {
+    assertError(await api("bloodDonations", [], { token: TOKENS.member }), 403, /./);
+    const list = await api("bloodDonations", ["?status=PENDING"], { token: TOKENS.admin });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.deepEqual([list.body.donations.length, list.body.counts.PENDING, list.body.emailConfigured], [1, 1, false]);
+    assertError(
+      await api("bloodDonationReview", [state.donationId], { token: TOKENS.admin }).send({ decision: "REJECTED" }),
+      400,
+      "Write a reason when rejecting a donation.",
+    );
+    const ok = await api("bloodDonationReview", [state.donationId], { token: TOKENS.admin }).send({ decision: "CONFIRMED", remarks: "Blood bank slip seen" });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.donation.status, "CONFIRMED");
+    assert.equal(ok.body.donation.certificateNo, `BDC-${today.slice(0, 4)}-0001`);
+    assert.deepEqual([ok.body.email.sent, ok.body.email.detail], [false, "Email (SMTP) is not set up on the server."]);
+    const [donor] = await query("SELECT DATE_FORMAT(last_donation_date, '%Y-%m-%d') AS d FROM blood_donors WHERE user_id = ?", [IDS.otherUser]);
+    assert.equal(donor.d, today);
+    assertError(
+      await api("bloodDonationReview", [state.donationId], { token: TOKENS.admin }).send({ decision: "REJECTED", remarks: "x" }),
+      409,
+      /can't be rejected/,
+    );
+  });
+  test("certificate: the donor and the admin get the PDF, nobody else; the WhatsApp link works by token", async () => {
+    const own = await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.other }).buffer(true);
+    assert.equal(own.status, 200);
+    assert.match(own.headers["content-type"], /application\/pdf/);
+    assert.match(own.headers["content-disposition"], new RegExp(`NPSI-Blood-Donation-Certificate-BDC-${today.slice(0, 4)}-0001.pdf`));
+    assert.equal((await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.admin })).status, 200);
+    assertError(await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.member }), 404, "Blood donation not found.");
+    const [{ cert_token: token }] = await query("SELECT cert_token FROM blood_donations WHERE id = ?", [state.donationId]);
+    assert.equal((await api("bloodDonationFile", [token])).status, 200);
+    assert.equal((await api("bloodDonationFile", ["0".repeat(48)])).status, 404);
+    const mail = await api("bloodDonationCertificateEmail", [state.donationId], { token: TOKENS.admin });
+    assert.deepEqual([mail.status, mail.body.sent, mail.body.to], [200, false, "ravi.donor@example.com"]);
+    const wa = await api("bloodDonationCertificateWhatsapp", [state.donationId], { token: TOKENS.admin }).send({ manual: true });
+    assert.deepEqual(wa.body, { sent: true, detail: null });
+  });
+  test("courier: printed → dispatched (courier, tracking) → delivered, with dates", async () => {
+    assertError(await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({ courierStatus: "LOST" }), 400, /./);
+    const sent = await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({
+      courierStatus: "DISPATCHED",
+      courierName: "India Post",
+      trackingNumber: "EM123456789IN",
+    });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.deepEqual(
+      [sent.body.courierStatus, sent.body.courierName, sent.body.trackingNumber, Boolean(sent.body.dispatchedAt)],
+      ["DISPATCHED", "India Post", "EM123456789IN", true],
+    );
+    const done = await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({ courierStatus: "DELIVERED" });
+    assert.deepEqual([done.body.courierStatus, done.body.trackingNumber, Boolean(done.body.deliveredAt)], ["DELIVERED", "EM123456789IN", true]);
+    const mine = await api("bloodDonationsMine", [], { token: TOKENS.other });
+    assert.deepEqual([mine.body.donations[0].certificateNo, mine.body.donations[0].courierStatus], [`BDC-${today.slice(0, 4)}-0001`, "DELIVERED"]);
+  });
+
+  const trip = {
+    name: "Subhash Patidar",
+    phone: "9826022222",
+    travelDate: plusDays(3),
+    travelTime: "07:30",
+    fromPlace: "Indore",
+    toPlace: "Ghughari",
+    pickupArea: "Vijay Nagar",
+    persons: 2,
+  };
+  test("Travel Help: members only; validation; the request goes to every family head (DRY_RUN)", async () => {
+    assertError(await api("travelCreate"), 401, "Authentication required.");
+    assertError(await api("travelCreate", [], { token: TOKENS.noFamily }).send(trip), 403, "TRAVEL_MEMBERS_ONLY");
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, travelDate: plusDays(-1) }), 400, /Travel date must be from today/);
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, toPlace: "indore" }), 400, "From and To can't be the same place.");
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, pickupArea: "" }), 400, "Pickup location is required.");
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, travelTime: "7.30" }), 400, "Time must be HH:MM.");
+    const res = await api("travelCreate", [], { token: TOKENS.member }).send(trip);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(res.body.request.reference, /^TR-[0-9A-F]{8}$/);
+    assert.deepEqual(
+      [res.body.request.status, res.body.request.travelDate, res.body.request.persons, res.body.alert.mode],
+      ["OPEN", plusDays(3), 2, "DRY_RUN"],
+    );
+    state.tripId = res.body.request.id;
+    const [row] = await query("SELECT kind, recipients FROM community_alerts WHERE source_id = ?", [state.tripId]);
+    assert.equal(row.kind, "TRAVEL_REQUEST");
+    assert.equal(Number(row.recipients), res.body.alert.recipients);
+  });
+  test("Travel Help: my requests, close my own only, admin list", async () => {
+    const mine = await api("travelMine", [], { token: TOKENS.member });
+    assert.deepEqual([mine.status, mine.body.requests[0].id], [200, state.tripId]);
+    assertError(await api("travelStatus", [state.tripId], { token: TOKENS.other }).send({ status: "CLOSED" }), 404, "Travel request not found.");
+    assertError(
+      await api("travelStatus", [state.tripId], { token: TOKENS.member }).send({ status: "OPEN" }),
+      400,
+      /must be one of the following values: CLOSED, CANCELLED/,
+    );
+    const closed = await api("travelStatus", [state.tripId], { token: TOKENS.member }).send({ status: "CLOSED" });
+    assert.deepEqual([closed.status, closed.body.status], [200, "CLOSED"]);
+    assertError(await api("travelStatus", [state.tripId], { token: TOKENS.member }).send({ status: "CANCELLED" }), 409, /already closed/);
+    assertError(await api("travelList", [], { token: TOKENS.member }), 403, /./);
+    const all = await api("travelList", ["?status=CLOSED"], { token: TOKENS.admin });
+    assert.deepEqual([all.status, all.body.requests.map((r) => r.id)], [200, [state.tripId]]);
   });
 });
 
@@ -2379,6 +2576,52 @@ describe("member details: marital status (family form, add member) and education
         "Student registration needs your local address in Indore (district Indore).",
       );
     assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send(student), 400, "Please upload the payment screenshot again.");
+  });
+  test("Khargone (owner, 2026-12-15, 2026-12-30): a family living in Khargone district picks one of the super admin's villages and writes the full address", async () => {
+    const family = { ...form, type: "FAMILY", maritalStatus: "UNMARRIED", city: "Khargone", address: "Subhash Patidar, Village Bagwa, Distt. Khargone" };
+    const submit = (fields) => api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...family, ...fields });
+    assertError(await submit({ area: "Vijay Nagar" }), 400, "Choose your village in Khargone district from the list.");
+    assertError(await submit({ area: "" }), 400, "Area is required.");
+    assertError(await submit({ area: "Bagwa", address: "House 4" }), 400, "Write your full village address (name or house, village, district).");
+    // A listed village (any spelling) passes the address checks and reaches the next one (the fee screenshot).
+    const NEXT = "Please upload the payment screenshot again.";
+    assertError(await submit({ area: "bagwa" }), 400, NEXT);
+    // A village the super admin adds can be chosen at once; switched off, it can't.
+    const added = await call("POST", "/api/v1/address-options", { token: TOKENS.admin }).send({
+      kind: "VILLAGE",
+      value: "Contract Gaon",
+      labelHi: "कॉन्ट्रैक्ट गाँव",
+    });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    try {
+      assertError(await submit({ area: "कॉन्ट्रैक्ट गाँव" }), 400, NEXT);
+      assert.equal((await call("PATCH", `/api/v1/address-options/${added.body.id}`, { token: TOKENS.admin }).send({ active: false })).status, 200);
+      assertError(await submit({ area: "Contract Gaon" }), 400, "Choose your village in Khargone district from the list.");
+    } finally {
+      await call("DELETE", `/api/v1/address-options/${added.body.id}`, { token: TOKENS.admin });
+    }
+    // Only the super admin manages the list.
+    assert.equal((await call("POST", "/api/v1/address-options", { token: TOKENS.member }).send({ kind: "VILLAGE", value: "Not Allowed" })).status, 403);
+  });
+  test("Khargone Family Heads: only families living in Khargone district in a community village", async () => {
+    const names = async () => {
+      const res = await api("homeKhargoneFamilyHeads");
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return res.body;
+    };
+    const [before] = await query("SELECT id, address, city, district FROM families WHERE family_id = ?", [FAMILY1]);
+    assert.ok(!(await names()).some((row) => row.id === before.id), "a family living elsewhere is not listed");
+    // An Indore address with "Khargone" typed as its district, and a listed village, is still an Indore family.
+    await query("UPDATE families SET address = '4 Main Road, Bagwa', city = 'Indore', district = 'Khargone' WHERE family_id = ?", [FAMILY1]);
+    assert.ok(!(await names()).some((row) => row.id === before.id), "an Indore family is never in Khargone Family Heads");
+    await query("UPDATE families SET address = '4 Main Road, Bagwa', city = 'Khargone', district = 'Khargone' WHERE family_id = ?", [FAMILY1]);
+    try {
+      const row = (await names()).find((head) => head.id === before.id);
+      assert.deepEqual(row && Object.keys(row).sort(), ["id", "name", "photoUrl", "place"]);
+      assert.equal(row.place, "Bagwa", "the village they live in");
+    } finally {
+      await query("UPDATE families SET address = ?, city = ?, district = ? WHERE family_id = ?", [before.address, before.city, before.district, FAMILY1]);
+    }
   });
   test("a Student account can't add family members", async () => {
     await query(
@@ -3024,5 +3267,216 @@ describe("Register: a code to the mobile and one to the email, either one works 
     } finally {
       await cleanUp(mobile, email);
     }
+  });
+});
+
+describe("NPSI Funding: monthly Core Team contributions (owner, 2026-12-08)", () => {
+  // Months in India time, as the server counts them: this month and three earlier ones.
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  const back = (n) => {
+    const index = ist.getUTCFullYear() * 12 + ist.getUTCMonth() - n;
+    return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+  };
+  const [NOW, P1, P2, P3] = [0, 1, 2, 3].map(back);
+  const member = { token: TOKENS.member };
+  const admin = { token: TOKENS.admin };
+  const order = (body, opts = member) => api("fundingOrder", [], opts).send(body);
+  const pay = async (id) => {
+    const sim = await api("fundingSimulated", [id], member);
+    assert.equal(sim.status, 200, JSON.stringify(sim.body));
+    return api("fundingVerify", [id], member).send(sim.body);
+  };
+  const webhook = (event, id) => {
+    const raw = JSON.stringify(event);
+    return api("fundingWebhook")
+      .set("Content-Type", "application/json")
+      .set("X-Razorpay-Signature", createHmac("sha256", "contract-webhook-secret").update(raw).digest("hex"))
+      .set("X-Razorpay-Event-Id", id)
+      .send(raw);
+  };
+  const captured = (orderId, paymentId, amount) => ({
+    event: "payment.captured",
+    payload: { payment: { entity: { id: paymentId, order_id: orderId, amount: amount * 100, currency: "INR", status: "captured", method: "upi" } } },
+  });
+  let firstId;
+
+  test("only Core Team members may pay; the member and family come from the login", async () => {
+    const before = await api("fundingMe", [], member);
+    assert.equal(before.status, 200, JSON.stringify(before.body));
+    assert.equal(before.body.eligible, false);
+    assert.match(before.body.reason, /Core Team/);
+    assertError(await order({ amount: 500 }), 403, /Core Team/);
+    assertError(await api("fundingMe"), 401, /Authentication required/);
+    await query(
+      "INSERT INTO event_member_applications (id, section_id, user_id, family_id, member_id, name, status, source, created_at, updated_at) VALUES ('ema-fund-1', 'ems-core-team', ?, ?, ?, 'Core Member', 'APPROVED', 'ADMIN', NOW(), NOW())",
+      [IDS.memberUser, FAMILY1, IDS.member1],
+    );
+    const me = await api("fundingMe", [], member);
+    assert.equal(me.body.eligible, true, JSON.stringify(me.body));
+    assert.deepEqual([me.body.member.familyId, me.body.amounts, me.body.gateway.name, me.body.gateway.testMode], [FAMILY1, [500, 1000], "SIMULATED", true]);
+    assert.equal(me.body.months.length, 12);
+  });
+
+  test("only ₹500 or ₹1,000, never a future month or one before last year", async () => {
+    assertError(await order({ amount: 750 }), 400, "Choose ₹500 or ₹1,000.");
+    const future = back(-1);
+    assertError(await order({ amount: 500, year: future.year, month: future.month }), 400, /not in the future/);
+    assertError(await order({ amount: 500, year: NOW.year - 2, month: 1 }), 400, /not in the future/);
+  });
+
+  test("an order is idempotent: the same key, or a repeat click, gives the same order; concurrent clicks give one", async () => {
+    const first = await order({ amount: 500, idempotencyKey: "fund-key-0001" });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    assert.match(first.body.checkout.orderId, /^order_sim_/);
+    assert.deepEqual([first.body.checkout.amountPaise, first.body.payment.paymentStatus, first.body.payment.approvalStatus], [50000, "CREATED", "PENDING"]);
+    assert.deepEqual([first.body.payment.periodYear, first.body.payment.periodMonth, first.body.payment.familyId], [NOW.year, NOW.month, FAMILY1]);
+    firstId = first.body.payment.id;
+    assert.equal((await order({ amount: 500, idempotencyKey: "fund-key-0001" })).body.payment.id, firstId);
+    const racing = await Promise.all(Array.from({ length: 5 }, (_, i) => order({ amount: 500, idempotencyKey: `fund-race-000${i}` })));
+    for (const res of racing) assert.equal(res.body.payment?.id, firstId, JSON.stringify(res.body));
+    const [{ n }] = await query("SELECT COUNT(*) AS n FROM npsi_funding_payments WHERE active_key = ?", [
+      `${IDS.memberUser}:${NOW.year}-${String(NOW.month).padStart(2, "0")}`,
+    ]);
+    assert.equal(Number(n), 1);
+  });
+
+  test("a wrong signature is refused; the server checks the gateway's record and marks it PAID, awaiting approval", async () => {
+    assertError(
+      await api("fundingVerify", [firstId], member).send({ gatewayPaymentId: "pay_fake12345", gatewaySignature: "a".repeat(64) }),
+      400,
+      /could not be verified/,
+    );
+    assertError(
+      await api("fundingVerify", [firstId], { token: TOKENS.other }).send({ gatewayPaymentId: "pay_fake12345", gatewaySignature: "a".repeat(64) }),
+      404,
+      "Payment not found.",
+    );
+    const paid = await pay(firstId);
+    assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    assert.deepEqual([paid.body.paymentStatus, paid.body.approvalStatus, paid.body.receiptAvailable], ["PAID", "PENDING", false]);
+    assertError(await order({ amount: 1000 }), 409, /already paid/);
+    assertError(await api("fundingReceipt", [firstId], member), 409, /once the payment is approved/);
+    const [notice] = await query("SELECT title FROM notifications WHERE recipient_user_id = ? AND type = 'npsi_funding' ORDER BY created_at DESC LIMIT 1", [
+      IDS.memberUser,
+    ]);
+    assert.match(notice.title, /payment received/);
+  });
+
+  test("super admin only: pending verification lists it; rejecting needs a reason; approving gives a receipt", async () => {
+    assertError(await api("fundingPayments", ["?approval=PENDING&payment=PAID"], member), 403, /Admin access required/);
+    const pending = await api("fundingPayments", [`?approval=PENDING&payment=PAID&q=${FAMILY1}`], admin);
+    assert.equal(pending.status, 200, JSON.stringify(pending.body));
+    assert.ok(pending.body.rows.some((row) => row.id === firstId));
+    assertError(await api("fundingReview", [firstId], admin).send({ decision: "REJECTED" }), 400, "Enter the reason for rejecting this payment.");
+    const approved = await api("fundingReview", [firstId], admin).send({ decision: "APPROVED" });
+    assert.deepEqual([approved.status, approved.body.approvalStatus, approved.body.receiptAvailable], [200, "APPROVED", true], JSON.stringify(approved.body));
+    assertError(await api("fundingReview", [firstId], admin).send({ decision: "APPROVED" }), 409, /current state/);
+    const receipt = await api("fundingReceipt", [firstId], member).buffer(true);
+    assert.equal(receipt.status, 200);
+    assert.equal(receipt.headers["content-type"], "application/pdf");
+    assert.equal(String(receipt.body).slice(0, 5), "%PDF-");
+    const detail = await api("fundingPayment", [firstId], admin);
+    assert.deepEqual(detail.body.auditLogs.map((log) => log.action).sort(), ["APPROVED", "ORDER_CREATED", "PAYMENT_CAPTURED", "SIGNATURE_REJECTED"]);
+  });
+
+  test("refunds are adjustment records; a full refund frees the month for a new payment", async () => {
+    assertError(await api("fundingAdjust", [firstId], admin).send({ type: "REFUND", amount: 100 }), 400, /reason/);
+    const part = await api("fundingAdjust", [firstId], admin).send({ type: "REFUND", amount: 200, reason: "Paid extra by mistake" });
+    assert.equal(part.status, 201, JSON.stringify(part.body));
+    assert.deepEqual(
+      [part.body.payment.paymentStatus, part.body.payment.refundedAmount, part.body.adjustment.amount, part.body.adjustment.kind],
+      ["PARTIALLY_REFUNDED", 200, -200, "REFUND"],
+    );
+    assertError(await api("fundingAdjust", [firstId], admin).send({ type: "REVERSAL", amount: 400, reason: "Too much" }), 400, /more than what is left/);
+    const rest = await api("fundingAdjust", [firstId], admin).send({ type: "REVERSAL", reason: "Bank chargeback" });
+    assert.deepEqual([rest.body.payment.paymentStatus, rest.body.payment.refundedAmount], ["REFUNDED", 500]);
+    const again = await order({ amount: 1000 });
+    assert.equal(again.status, 201, JSON.stringify(again.body));
+    assert.notEqual(again.body.payment.id, firstId);
+    const paid = await pay(again.body.payment.id);
+    assert.equal(paid.body.paymentStatus, "PAID");
+  });
+
+  test("a failed checkout closes the order and the month can be paid again", async () => {
+    const opened = await order({ amount: 500, year: P1.year, month: P1.month });
+    const failed = await api("fundingFailure", [opened.body.payment.id], member).send({ reason: "Cancelled by the member." });
+    assert.deepEqual([failed.status, failed.body.paymentStatus], [200, "FAILED"]);
+    const retry = await order({ amount: 500, year: P1.year, month: P1.month });
+    assert.equal(retry.status, 201);
+    assert.notEqual(retry.body.payment.id, opened.body.payment.id);
+    assert.equal((await pay(retry.body.payment.id)).body.paymentStatus, "PAID");
+    // A rejected payment frees the month too.
+    const rejected = await api("fundingReview", [retry.body.payment.id], admin).send({ decision: "REJECTED", reason: "Wrong month" });
+    assert.deepEqual([rejected.body.approvalStatus, rejected.body.rejectionReason], ["REJECTED", "Wrong month"]);
+    assert.equal((await order({ amount: 500, year: P1.year, month: P1.month })).status, 201);
+  });
+
+  test("signed webhooks: a bad signature is refused; each event counts once; a late payment for a paid month is a duplicate", async () => {
+    const raw = JSON.stringify(captured("order_x", "pay_x", 500));
+    assertError(
+      await api("fundingWebhook").set("Content-Type", "application/json").set("X-Razorpay-Signature", "b".repeat(64)).send(raw),
+      400,
+      "Invalid webhook signature.",
+    );
+    const opened = await order({ amount: 1000, year: P2.year, month: P2.month });
+    const { orderId } = opened.body.checkout;
+    const first = await webhook(captured(orderId, "pay_webhook001", 1000), "evt_fund_001");
+    assert.deepEqual([first.status, first.body], [200, { ok: true }]);
+    assert.deepEqual((await webhook(captured(orderId, "pay_webhook001", 1000), "evt_fund_001")).body, { ok: true, duplicate: true });
+    const [row] = await query("SELECT payment_status, approval_status, gateway_payment_id FROM npsi_funding_payments WHERE gateway_order_id = ?", [orderId]);
+    assert.deepEqual([row.payment_status, row.approval_status, row.gateway_payment_id], ["PAID", "PENDING", "pay_webhook001"]);
+    // A wrong amount is never accepted.
+    const other = await order({ amount: 500, year: P3.year, month: P3.month });
+    await webhook(captured(other.body.checkout.orderId, "pay_webhook002", 1000), "evt_fund_002").expect(400);
+    // The member closed the checkout, then paid again for the same month; the first payment arrives late.
+    await api("fundingFailure", [other.body.payment.id], member).send({});
+    const second = await order({ amount: 500, year: P3.year, month: P3.month });
+    await pay(second.body.payment.id);
+    await webhook(captured(other.body.checkout.orderId, "pay_webhook003", 500), "evt_fund_003").expect(200);
+    const [late] = await query("SELECT payment_status, approval_status, rejection_reason FROM npsi_funding_payments WHERE id = ?", [other.body.payment.id]);
+    assert.deepEqual([late.payment_status, late.approval_status], ["PAID", "REJECTED"]);
+    assert.match(late.rejection_reason, /duplicate payment will be refunded/);
+    // Its refund, reported by the gateway, is recorded once.
+    const refund = {
+      event: "refund.processed",
+      payload: { refund: { entity: { id: "rfnd_contract01", payment_id: "pay_webhook003", amount: 50000, status: "processed" } } },
+    };
+    await webhook(refund, "evt_fund_004").expect(200);
+    await webhook(refund, "evt_fund_005").expect(200);
+    const [{ n }] = await query("SELECT COUNT(*) AS n FROM npsi_funding_payments WHERE gateway_refund_id = 'rfnd_contract01'");
+    assert.equal(Number(n), 1);
+  });
+
+  test("dashboard, reports (monthly, yearly, amount-wise, member-wise) and the PDF export", async () => {
+    const dash = await api("fundingDashboard", [`?year=${NOW.year}`], admin);
+    assert.equal(dash.status, 200, JSON.stringify(dash.body));
+    assert.equal(dash.body.months.length, 12);
+    assert.ok(dash.body.pendingVerification.count >= 1);
+    const report = await api("fundingReport", [`?year=${NOW.year}`], admin);
+    assert.equal(report.status, 200);
+    const me = report.body.members.find((row) => row.userId === IDS.memberUser);
+    assert.ok(me, JSON.stringify(report.body.members));
+    assert.equal(me.months.length, 12);
+    assert.ok("500" in report.body.total.byAmount && "1000" in report.body.total.byAmount);
+    const pdf = await api("fundingReportPdf", [`?year=${NOW.year}`], admin).buffer(true);
+    assert.deepEqual([pdf.status, pdf.headers["content-type"], String(pdf.body).slice(0, 5)], [200, "application/pdf", "%PDF-"]);
+    const audit = await api("fundingAudit", [], admin);
+    assert.ok(audit.body.total >= 10);
+    assertError(await api("fundingReport", [`?year=${NOW.year}`], member), 403, /Admin access required/);
+  });
+
+  test("settings: amounts offered and pausing; every change is in the audit log", async () => {
+    const saved = await api("fundingSaveSettings", [], admin).send({ amounts: [1000], enabled: false });
+    assert.deepEqual([saved.status, saved.body.amounts, saved.body.enabled], [200, [1000], false], JSON.stringify(saved.body));
+    const month = back(4);
+    assertError(await order({ amount: 1000, year: month.year, month: month.month }), 409, /paused/);
+    await api("fundingSaveSettings", [], admin).send({ enabled: true });
+    assertError(await order({ amount: 500, year: month.year, month: month.month }), 400, /not offered/);
+    assertError(await api("fundingSaveSettings", [], admin).send({ amounts: [700] }), 400, /₹500 or ₹1,000/);
+    await api("fundingSaveSettings", [], admin)
+      .send({ amounts: [500, 1000] })
+      .expect(200);
+    const logs = await api("fundingAudit", [], admin);
+    assert.ok(logs.body.rows.some((log) => log.action === "SETTINGS_UPDATED"));
   });
 });

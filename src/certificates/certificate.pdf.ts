@@ -34,6 +34,11 @@ export interface CertificateData {
   signatoryName?: string | null;
   sangathan: string;
   website: string;
+  // The same design serves other certificates (owner, 2026-12-30: Blood Donation Certificate): banner title and the
+  // two box labels. Default: the Registration Certificate.
+  title?: string;
+  dateLabel?: string;
+  numberLabel?: string;
 }
 
 // ---------- assets (shared with the Sagun cards) ----------
@@ -172,7 +177,7 @@ function star(doc: Doc, cx: number, cy: number, r: number, color: string) {
 }
 
 // The navy "Registration Certificate" banner with folded ends.
-function banner(doc: Doc, text: Text, cx: number, y: number) {
+function banner(doc: Doc, text: Text, cx: number, y: number, title: string) {
   const w = 400;
   const h = 46;
   const x = cx - w / 2;
@@ -190,7 +195,7 @@ function banner(doc: Doc, text: Text, cx: number, y: number) {
   doc.restore();
   star(doc, x + 26, y + h / 2, 9, C.goldLight);
   star(doc, x + w - 26, y + h / 2, 9, C.goldLight);
-  text.line("Registration Certificate", x, y + 31, { size: 23, weight: 700, color: "#ffffff", align: "center", width: w });
+  text.line(title, x, y + 31, { size: 23, weight: 700, color: "#ffffff", align: "center", width: w, minSize: 14 });
 }
 
 function infoBox(doc: Doc, text: Text, x: number, y: number, label: string, value: string, icon: "calendar" | "person") {
@@ -281,7 +286,7 @@ export function drawCertificate(doc: Doc, data: CertificateData) {
   text.line(site, cx - siteWidth / 2, 98, { size: 14, weight: 600, color: C.navy });
   goldRule(doc, cx - siteWidth / 2 - 70, 93, 56, false);
   goldRule(doc, cx + siteWidth / 2 + 70, 93, 56, false);
-  banner(doc, text, cx, 114);
+  banner(doc, text, cx, 114, data.title || "Registration Certificate");
   goldRule(doc, cx, 186, 70);
   // Certificate text
   text.line(data.certifyLine, 120, 218, { size: 17, weight: 600, color: C.navy, align: "center", width: W - 240, minSize: 12 });
@@ -290,8 +295,8 @@ export function drawCertificate(doc: Doc, data: CertificateData) {
   text.line(data.bodyLine1, 90, 314, { size: 16, weight: 600, color: C.navy, align: "center", width: W - 180, minSize: 11 });
   text.line(data.bodyLine2, 90, 338, { size: 16, weight: 600, color: C.navy, align: "center", width: W - 180, minSize: 11 });
   // Date, seal, number
-  infoBox(doc, text, 80, 366, "पंजीकरण दिनांक:", day(data.date), "calendar");
-  infoBox(doc, text, W - 80 - 210, 366, "पंजीकरण संख्या:", data.number, "person");
+  infoBox(doc, text, 80, 366, data.dateLabel || "पंजीकरण दिनांक:", day(data.date), "calendar");
+  infoBox(doc, text, W - 80 - 210, 366, data.numberLabel || "पंजीकरण संख्या:", data.number, "person");
   seal(doc, text, cx, 410);
   // Signatory
   const sx = W - 300;
@@ -315,7 +320,11 @@ export function drawCertificate(doc: Doc, data: CertificateData) {
 
 export function certificatePdf(data: CertificateData): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: PAGE, margin: 0, info: { Title: `Registration Certificate – ${data.name}`, Author: data.sangathan } });
+    const doc = new PDFDocument({
+      size: PAGE,
+      margin: 0,
+      info: { Title: `${data.title || "Registration Certificate"} – ${data.name}`, Author: data.sangathan },
+    });
     const chunks: Buffer[] = [];
     doc.on("data", (chunk: Buffer) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));

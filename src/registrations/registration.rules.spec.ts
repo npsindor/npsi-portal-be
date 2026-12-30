@@ -141,3 +141,9 @@ test("current address cities: the new cities are listed and each gets its own st
     null,
   ]);
 });
+
+test("Khargone (owner, 2026-12-15): a listed city in Madhya Pradesh", async () => {
+  const { CITIES, KHARGONE, stateOfCity } = await import("./registration.rules.js");
+  assert.ok((CITIES as readonly string[]).includes(KHARGONE));
+  assert.equal(stateOfCity(KHARGONE), "Madhya Pradesh");
+});

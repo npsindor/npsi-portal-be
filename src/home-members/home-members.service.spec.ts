@@ -27,6 +27,12 @@ const build = (members: ReturnType<typeof member>[], families: unknown[] = []) =
     familyMember: { findMany: mock.fn(async () => members) },
     family: { findMany: mock.fn(async () => families) },
     user: { findMany: mock.fn(async () => [{ id: "u-owner", photoUrl: "/uploads/owner.jpg" }]) },
+    addressOption: {
+      findMany: mock.fn(async () => [
+        { value: "Bagwa", labelHi: "बगवा" },
+        { value: "Pipri", labelHi: "पिपरी" },
+      ]),
+    },
   };
   return new HomeMembersService(as<PrismaService>(db));
 };
@@ -87,5 +93,27 @@ describe("HomeMembersService", () => {
       { id: "f2", name: "Amit Patidar", place: "Borawan", photoUrl: "/uploads/a.jpg" },
       { id: "f1", name: "Zed Patidar", place: "Rau", photoUrl: "/uploads/owner.jpg" },
     ]);
+  });
+
+  test("Khargone Family Heads: only families living in Khargone (city Khargone) in a listed village; the village is where they live", async () => {
+    const service = build(
+      [],
+      [
+        { id: "k1", headName: "Ram Patidar", address: "House 4, Bagwa", village: "Ghegawa", nativePlace: "Ghegawa", ownerUserId: null, members: [] },
+        { id: "k2", headName: "Shyam Patidar", address: "Ward 2, pipri", village: null, nativePlace: null, ownerUserId: null, members: [] },
+        // Their native village is listed, but where they live isn't: not shown.
+        { id: "k3", headName: "Not Listed", address: "Main road, Somewhere else", village: "Bagwa", nativePlace: "Bagwa", ownerUserId: null, members: [] },
+      ],
+    );
+    assert.deepEqual(await service.khargoneFamilyHeads(), [
+      { id: "k1", name: "Ram Patidar", place: "Bagwa", photoUrl: null },
+      { id: "k2", name: "Shyam Patidar", place: "Pipri", photoUrl: null },
+    ]);
+    const db = (service as unknown as { db: { family: { findMany: { mock: { calls: { arguments: [{ where: unknown }] }[] } } } } }).db;
+    assert.deepEqual(
+      db.family.findMany.mock.calls[0].arguments[0].where,
+      { status: "ACTIVE", showOnHome: true, city: "Khargone" },
+      "an Indore address is never asked for",
+    );
   });
 });
