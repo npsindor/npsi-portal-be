@@ -8,11 +8,16 @@ import { randomId } from "../common/utils/crypto.js";
 import { isUniqueViolation } from "../common/utils/display-ids.js";
 import { assertNoMarkup } from "../common/utils/markup.js";
 import { escapeLike } from "../common/utils/text.js";
+import { indiaDate } from "../common/validation/fields.js";
+import { ALERTS_PER_DAY, ALERTS_PER_DAY_ERROR, alertEmail } from "../community-alerts/community-alerts.rules.js";
+import { CommunityAlertsService } from "../community-alerts/community-alerts.service.js";
+import { AppConfigService } from "../config/app-config.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { BloodDonor, BloodRequest, Prisma } from "../generated/prisma/client.js";
 import { asLang, type Lang, userNotification } from "../notifications/notification-texts.js";
 import type { AdminStatusDto, BloodRequestDto, DonorDto, NotifyDonorsDto, RequestListDto } from "./blood-help.dto.js";
 import {
+  COMPONENT_LABELS,
   compatibleDonors,
   DEFAULT_DONATION_GAP_DAYS,
   donorEligible,
@@ -20,10 +25,13 @@ import {
   historyOf,
   MAX_OPEN_REQUESTS,
   mobile10,
+  NEEDED_BY_ERROR,
+  neededByValid,
   needsConfirmation,
   nextEligibleDate,
   notifiedDonors,
   type RequestStatus,
+  URGENCY_LABELS,
   whatsappLink,
 } from "./blood-help.rules.js";
 
@@ -57,7 +65,11 @@ const fill = (text: string, vars: Record<string, string | number>) => text.repla
 // verifies it; both are recorded in the request's history.
 @Injectable()
 export class BloodHelpService {
-  constructor(private readonly db: PrismaService) {}
+  constructor(
+    private readonly db: PrismaService,
+    private readonly alerts: CommunityAlertsService,
+    private readonly config: AppConfigService,
+  ) {}
 
   private gapDays(): number {
     const value = Number(process.env.BLOOD_DONATION_GAP_DAYS);
@@ -140,9 +152,12 @@ export class BloodHelpService {
     assertNoMarkup(dto);
     const contactPhone = mobile10(dto.contactPhone);
     if (!contactPhone) throw new ApiError(400, "Enter a valid 10-digit mobile number for the contact person.");
+    if (dto.neededBy && !neededByValid(dto.neededBy, indiaDate())) throw new ApiError(400, NEEDED_BY_ERROR);
     const open = await this.db.bloodRequest.count({ where: { userId: user.id, status: "IN_PROGRESS" } });
     if (open >= MAX_OPEN_REQUESTS)
       throw new ApiError(409, `You already have ${MAX_OPEN_REQUESTS} blood requests in progress. Confirm one as received before adding another.`);
+    // Each request reaches every family head and donor: a few a day at most (owner, 2026-12-30).
+    if ((await this.alerts.countRecent("BLOOD_REQUEST", user.id)) >= ALERTS_PER_DAY) throw new ApiError(429, ALERTS_PER_DAY_ERROR);
     const created: HistoryEntry = { at: new Date().toISOString(), status: "IN_PROGRESS", source: "CREATED", byId: user.id };
     for (let attempt = 1; ; attempt += 1) {
       try {
@@ -158,14 +173,69 @@ export class BloodHelpService {
             city: dto.city.trim(),
             contactName: dto.contactName.trim(),
             contactPhone,
+            component: dto.component ?? "WHOLE_BLOOD",
+            urgency: dto.urgency ?? "NORMAL",
+            neededBy: dto.neededBy ? new Date(`${dto.neededBy}T00:00:00Z`) : null,
+            notes: dto.notes?.trim() || null,
             history: [created] as unknown as Prisma.InputJsonValue,
           },
         });
-        return { request: this.requestView(row, user.id, asLang(dto.lang)), suggestions: await this.matchingDonors(row, user.id) };
+        // Every family head and every available donor gets it by email and SMS / WhatsApp (in the background).
+        const alert = await this.alerts.send({
+          kind: "BLOOD_REQUEST",
+          sourceId: row.id,
+          sourceRef: row.reference,
+          createdById: user.id,
+          audience: { familyHeads: true, donors: true },
+          message: this.alertMessage(row),
+          exclude: { emails: [user.email], mobiles: [user.phone] },
+        });
+        return {
+          request: this.requestView(row, user.id, asLang(dto.lang)),
+          suggestions: await this.matchingDonors(row, user.id),
+          alert: { recipients: alert.recipients, mode: alert.mode },
+        };
       } catch (error) {
         if (attempt >= 3 || !isUniqueViolation(error)) throw error;
       }
     }
+  }
+
+  // The alert sent to family heads and donors: bilingual email, the SMS flow's variables, the WhatsApp text.
+  private alertMessage(row: BloodRequest) {
+    const component = COMPONENT_LABELS[row.component as keyof typeof COMPONENT_LABELS] ?? row.component;
+    const urgency = URGENCY_LABELS[row.urgency as keyof typeof URGENCY_LABELS] ?? row.urgency;
+    const neededBy = day(row.neededBy);
+    const link = `${this.config.frontendUrl.replace(/\/$/, "")}/community-services/blood-requests`;
+    const { html, text } = alertEmail({
+      title: `🩸 ${row.bloodGroup} blood needed / ${row.bloodGroup} रक्त की आवश्यकता`,
+      intro: `${row.patientName} needs ${row.units} unit(s) of ${row.bloodGroup} ${component.toLowerCase()} at ${row.hospital}, ${row.city}. Please help if you can, or share with someone who can. / कृपया मदद करें या किसी ऐसे व्यक्ति तक पहुँचाएँ जो रक्तदान कर सके।`,
+      rows: [
+        ["Patient / मरीज़", row.patientName],
+        ["Blood group / रक्त समूह", row.bloodGroup],
+        ["Needed / आवश्यकता", `${component}, ${row.units} unit(s)`],
+        ["Urgency / तात्कालिकता", urgency],
+        ["Needed by / कब तक", neededBy ?? ""],
+        ["Hospital / अस्पताल", row.hospital],
+        ["Village / City / गाँव / शहर", row.city],
+        ["Contact person / संपर्क व्यक्ति", row.contactName],
+        ["Mobile / मोबाइल", `+91 ${row.contactPhone}`],
+        ["Notes / टिप्पणी", row.notes ?? ""],
+        ["Request no. / अनुरोध संख्या", row.reference],
+      ],
+      action: `To donate, call ${row.contactName} on +91 ${row.contactPhone}. / रक्तदान के लिए ${row.contactName} से +91 ${row.contactPhone} पर संपर्क करें।`,
+      link,
+      linkLabel: "Open Blood Help / ब्लड हेल्प खोलें",
+    });
+    const urgent = row.urgency === "NORMAL" ? "" : `${row.urgency === "EMERGENCY" ? "EMERGENCY" : "URGENT"}: `;
+    return {
+      subject: `${urgent}${row.bloodGroup} blood needed at ${row.hospital}, ${row.city} — NPS Indore (${row.reference})`,
+      html,
+      text,
+      whatsapp: `🩸 ${urgent}${row.patientName} needs ${row.units} unit(s) of ${row.bloodGroup} (${component}) at ${row.hospital}, ${row.city}${neededBy ? ` by ${neededBy}` : ""}. Contact ${row.contactName}: +91 ${row.contactPhone}. Ref ${row.reference} — NPS Indore Blood Help`,
+      smsTemplateId: this.config.msg91.smsBloodTemplateId,
+      smsVars: { group: row.bloodGroup, hospital: row.hospital, city: row.city, phone: row.contactPhone, ref: row.reference },
+    };
   }
 
   // Eligible donors for a request: compatible blood group, available, rested since their last donation, not the requester.
@@ -313,6 +383,10 @@ export class BloodHelpService {
       patientName: row.patientName,
       bloodGroup: row.bloodGroup,
       units: row.units,
+      component: row.component,
+      urgency: row.urgency,
+      neededBy: day(row.neededBy),
+      notes: row.notes,
       hospital: row.hospital,
       city: row.city,
       status: row.status,

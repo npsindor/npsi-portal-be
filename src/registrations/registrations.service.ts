@@ -1,4 +1,5 @@
 import { Injectable, Optional } from "@nestjs/common";
+import { activeVillages, matchVillage } from "../address-options/villages.js";
 import { ApplicationsRepository } from "../applications/applications.repository.js";
 import { AuthService } from "../auth/auth.service.js";
 import { type AdminScope, adminScopeOf, OUTSIDE_VILLAGES, SUPER_ADMIN_SCOPE, villageAllowed } from "../common/admin-access/admin-scope.js";
@@ -33,6 +34,10 @@ import {
   FEES,
   isoDateOnly,
   isSchoolClass,
+  KHARGONE,
+  KHARGONE_ADDRESS_ERROR,
+  KHARGONE_ADDRESS_MIN,
+  KHARGONE_VILLAGE_ERROR,
   type PaymentDecision,
   paymentDecisionAllowed,
   profileCompletion,
@@ -109,6 +114,7 @@ export class RegistrationsService {
     if (this.messaging.otpConfigured() && !hasProvenContact(user)) throw new ApiError(400, MOBILE_VERIFY_FIRST);
     const dob = this.birthDate(dto.dob, dto.type as RegistrationType);
     if (type === "STUDENT" && dto.city !== STUDENT_CITY) throw new ApiError(400, STUDENT_INDORE_ERROR);
+    await this.checkKhargone(dto);
     // A Family Member account can't also become a student: the student needs their own Student Login. (A student who
     // registers as a family member is the supported upgrade: approval moves them into the family.)
     if (type === "STUDENT" && bindsToFamily(await loginAccount(this.prisma, user))) throw new ApiError(409, FAMILY_ACCOUNT_STUDENT_REGISTRATION);
@@ -184,6 +190,7 @@ export class RegistrationsService {
     assertNoMarkup(dto);
     const application = (await this.ownApplications(user.id)).find((app) => app.row.id === id);
     if (!application || application.type !== dto.type) throw new ApiError(404, "Record not found");
+    await this.checkKhargone(dto);
     const fee = await this.transactions.feeFor(application.row.applicationId);
     if (!canResubmit(application.row.status, fee?.paymentStatus)) throw new ApiError(409, "This application can't be changed now.");
     const needsPayment = fee?.paymentStatus === "REJECTED" || !fee;
@@ -644,6 +651,16 @@ export class RegistrationsService {
     const error = birthDateError(value, type);
     if (error) throw new ApiError(400, error);
     return new Date(`${value}T00:00:00Z`);
+  }
+
+  // Khargone district: the area must be one of the listed villages (saved under its listed name) and the address the
+  // full village address.
+  private async checkKhargone(dto: RegistrationDto): Promise<void> {
+    if (dto.city !== KHARGONE) return;
+    const village = matchVillage(await activeVillages(this.prisma), dto.area);
+    if (!village) throw new ApiError(400, KHARGONE_VILLAGE_ERROR);
+    if (dto.address.trim().length < KHARGONE_ADDRESS_MIN) throw new ApiError(400, KHARGONE_ADDRESS_ERROR);
+    dto.area = village;
   }
 
   private address(dto: RegistrationDto) {

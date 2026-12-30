@@ -11,6 +11,32 @@ export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 export const COMPLETION_SOURCES = ["REQUESTER", "ADMIN"] as const;
 
 export const MAX_UNITS = 10;
+// The blood requirement form (owner, 2026-12-30): what is needed and how soon.
+export const BLOOD_COMPONENTS = ["WHOLE_BLOOD", "PRBC", "PLATELETS", "SDP", "PLASMA"] as const;
+export const COMPONENT_LABELS: Record<(typeof BLOOD_COMPONENTS)[number], string> = {
+  WHOLE_BLOOD: "Whole blood",
+  PRBC: "Red cells (PRBC)",
+  PLATELETS: "Platelets",
+  SDP: "Single donor platelets (SDP)",
+  PLASMA: "Plasma (FFP)",
+};
+export const URGENCIES = ["NORMAL", "URGENT", "EMERGENCY"] as const;
+export const URGENCY_LABELS: Record<(typeof URGENCIES)[number], string> = {
+  NORMAL: "Normal",
+  URGENT: "Urgent (within 24 hours)",
+  EMERGENCY: "Emergency (now)",
+};
+// "Needed by" may be today up to this many days ahead (India time).
+export const NEEDED_BY_MAX_DAYS = 60;
+export const NEEDED_BY_ERROR = `"Needed by" must be a date from today up to ${NEEDED_BY_MAX_DAYS} days ahead.`;
+export function neededByValid(value: string, today: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return false;
+  const start = new Date(`${today}T00:00:00Z`).getTime();
+  const days = (date.getTime() - start) / 86_400_000;
+  return days >= 0 && days <= NEEDED_BY_MAX_DAYS;
+}
 // Whole-blood donations are at least 90 days apart (NBTC guideline); donors who gave more recently aren't suggested.
 export const DEFAULT_DONATION_GAP_DAYS = 90;
 // The requester is asked "Did you receive the blood?" once a request is this old, and again this often after a "No".

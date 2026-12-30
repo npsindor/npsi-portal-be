@@ -5683,6 +5683,7 @@
               "type": "string",
               "enum": [
                 "Indore",
+                "Khargone",
                 "Ujjain",
                 "Dewas",
                 "Ratlam",
@@ -5827,6 +5828,7 @@
               "type": "string",
               "enum": [
                 "Indore",
+                "Khargone",
                 "Ujjain",
                 "Dewas",
                 "Ratlam",
@@ -10094,6 +10096,707 @@
         ]
       }
     },
+    "/api/v1/blood-donations/me": {
+      "get": {
+        "operationId": "BloodDonationsController_mine",
+        "parameters": [],
+        "responses": {
+          "403": {
+            "description": "BLOOD_MEMBERS_ONLY: not a registered community member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: the form's starting values (name, mobile, email, group, postal address) and my reported donations",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations": {
+      "post": {
+        "operationId": "BloodDonationsController_report",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BloodDonationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The report, PENDING"
+          },
+          "400": {
+            "description": "Missing or invalid field, date not within the last 180 days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A donation on this date was already reported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: report a blood donation (I donated); the admin confirms it and the certificate is issued",
+        "tags": [
+          "Blood donations"
+        ]
+      },
+      "get": {
+        "operationId": "BloodDonationsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "CONFIRMED",
+                "REJECTED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: all reported donations (optionally by status) with counts",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/review": {
+      "post": {
+        "operationId": "BloodDonationsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonationReviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ donation, email, whatsapp }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: confirm (certificate number, email / WhatsApp) or reject (reason required)",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/courier": {
+      "patch": {
+        "operationId": "BloodDonationsController_courier",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourierDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not confirmed yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: printed / dispatched / delivered, courier name, tracking number, postal address",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/certificate": {
+      "get": {
+        "operationId": "BloodDonationsController_certificate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not confirmed yet",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The Blood Donation Certificate (PDF): the admin, or the donor for their own confirmed donation",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/certificate-emails": {
+      "post": {
+        "operationId": "BloodDonationsController_email",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ sent, to, detail }"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: email the certificate (PDF attached) now",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donations/{id}/certificate-whatsapp": {
+      "post": {
+        "operationId": "BloodDonationsController_whatsapp",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateWhatsappDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{ sent, detail }"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: send by WhatsApp (API, when set up), or record that it was shared by hand (manual: true)",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/blood-donation-files/{token}": {
+      "get": {
+        "operationId": "BloodDonationFilesController_file",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public: a blood donation certificate PDF by its random link token",
+        "tags": [
+          "Blood donations"
+        ]
+      }
+    },
+    "/api/v1/community-alerts": {
+      "get": {
+        "operationId": "CommunityAlertsController_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BLOOD_REQUEST",
+                "TRAVEL_REQUEST"
+              ]
+            }
+          },
+          {
+            "name": "sourceId",
+            "required": false,
+            "in": "query",
+            "description": "Only the alerts of one blood / travel request",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ enabled, alerts }"
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Latest community alerts: kind, request, recipients, emails / mobiles sent and failed, DRY_RUN when sending is off",
+        "tags": [
+          "Community alerts"
+        ]
+      }
+    },
+    "/api/v1/travel-requests/me": {
+      "get": {
+        "operationId": "TravelRequestsController_mine",
+        "parameters": [],
+        "responses": {
+          "403": {
+            "description": "TRAVEL_MEMBERS_ONLY: not a registered family member or student",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: the form's starting values (name, mobile) and my travel requests",
+        "tags": [
+          "Travel help"
+        ]
+      }
+    },
+    "/api/v1/travel-requests": {
+      "post": {
+        "operationId": "TravelRequestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TravelRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{ request, alert: { recipients, mode } }"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too many open requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 3 requests in 24 hours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: ask for travel help; every family head gets it by email and SMS / WhatsApp",
+        "tags": [
+          "Travel help"
+        ]
+      },
+      "get": {
+        "operationId": "TravelRequestsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "CLOSED",
+                "CANCELLED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Admin: all travel requests",
+        "tags": [
+          "Travel help"
+        ]
+      }
+    },
+    "/api/v1/travel-requests/{id}/status": {
+      "post": {
+        "operationId": "TravelRequestsController_setStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TravelStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorVo"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Member: close my request (found a ride) or cancel it",
+        "tags": [
+          "Travel help"
+        ]
+      }
+    },
     "/api/v1/audit-logs": {
       "get": {
         "operationId": "AuditLogsController_list",
@@ -10208,6 +10911,24 @@
           }
         },
         "summary": "Public: name, village and photo of the family heads shown on the home page, A to Z by name (no ids or contacts)",
+        "tags": [
+          "Home page"
+        ]
+      }
+    },
+    "/api/v1/home-members/khargone-family-heads": {
+      "get": {
+        "operationId": "HomeMembersController_khargoneFamilyHeads",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "[{ id, name, place, photoUrl }]"
+          },
+          "429": {
+            "description": "Rate limit exceeded"
+          }
+        },
+        "summary": "Public: name, village and photo of the heads of families living in Khargone district (its 63 community villages), A to Z (no ids or contacts)",
         "tags": [
           "Home page"
         ]
@@ -17012,6 +17733,7 @@
             "type": "string",
             "enum": [
               "Indore",
+              "Khargone",
               "Ujjain",
               "Dewas",
               "Ratlam",
@@ -22872,6 +23594,37 @@
           "contactPhone": {
             "type": "string"
           },
+          "component": {
+            "type": "string",
+            "enum": [
+              "WHOLE_BLOOD",
+              "PRBC",
+              "PLATELETS",
+              "SDP",
+              "PLASMA"
+            ],
+            "default": "WHOLE_BLOOD",
+            "description": "What is needed"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "URGENT",
+              "EMERGENCY"
+            ],
+            "default": "NORMAL"
+          },
+          "neededBy": {
+            "type": "string",
+            "example": "2027-01-05",
+            "description": "Needed by (YYYY-MM-DD), today up to 60 days ahead"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Ward / bed, patient condition, timings — anything donors should know"
+          },
           "lang": {
             "type": "string",
             "enum": [
@@ -22937,6 +23690,202 @@
           "note": {
             "type": "string",
             "description": "How it was verified (call / WhatsApp with the requester)"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "BloodDonationDto": {
+        "type": "object",
+        "properties": {
+          "donorName": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "description": "Where the certificate is emailed"
+          },
+          "bloodGroup": {
+            "type": "string",
+            "enum": [
+              "A+",
+              "A-",
+              "B+",
+              "B-",
+              "AB+",
+              "AB-",
+              "O+",
+              "O-"
+            ]
+          },
+          "donatedOn": {
+            "type": "string",
+            "example": "2026-12-28",
+            "description": "YYYY-MM-DD, today or up to 180 days back"
+          },
+          "place": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "units": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 4,
+            "default": 1
+          },
+          "bloodRequestId": {
+            "type": "string",
+            "description": "The community blood request this donation answered (its id)"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "postalAddress": {
+            "type": "string"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "452001"
+          }
+        },
+        "required": [
+          "donorName",
+          "mobile",
+          "bloodGroup",
+          "donatedOn",
+          "place",
+          "city",
+          "postalAddress",
+          "pincode"
+        ]
+      },
+      "DonationReviewDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "REJECTED"
+            ]
+          },
+          "remarks": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required when rejecting"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "CourierDto": {
+        "type": "object",
+        "properties": {
+          "courierStatus": {
+            "type": "string",
+            "enum": [
+              "NOT_SENT",
+              "PRINTED",
+              "DISPATCHED",
+              "DELIVERED"
+            ]
+          },
+          "courierName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "trackingNumber": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "postalAddress": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Corrected postal address"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "452001"
+          }
+        },
+        "required": [
+          "courierStatus"
+        ]
+      },
+      "CertificateWhatsappDto": {
+        "type": "object",
+        "properties": {
+          "manual": {
+            "type": "boolean",
+            "description": "true: the admin shared it by hand (only the time is recorded)"
+          }
+        }
+      },
+      "TravelRequestDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "travelDate": {
+            "type": "string",
+            "example": "2027-01-05",
+            "description": "YYYY-MM-DD, today up to 60 days ahead"
+          },
+          "travelTime": {
+            "type": "string",
+            "example": "07:30",
+            "description": "HH:MM (24-hour), optional"
+          },
+          "fromPlace": {
+            "type": "string"
+          },
+          "toPlace": {
+            "type": "string"
+          },
+          "pickupArea": {
+            "type": "string"
+          },
+          "persons": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 1
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "name",
+          "phone",
+          "travelDate",
+          "fromPlace",
+          "toPlace",
+          "pickupArea"
+        ]
+      },
+      "TravelStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "CLOSED",
+              "CANCELLED"
+            ]
           }
         },
         "required": [
@@ -23320,15 +24269,6 @@
           "bodyLine2",
           "signatoryTitle"
         ]
-      },
-      "CertificateWhatsappDto": {
-        "type": "object",
-        "properties": {
-          "manual": {
-            "type": "boolean",
-            "description": "true: the admin shared it by hand (only the time is recorded)"
-          }
-        }
       },
       "GreetingSettingsDto": {
         "type": "object",

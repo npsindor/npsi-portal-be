@@ -1892,6 +1892,7 @@ describe("Blood Help Network: donors, requests, matching, confirmation and admin
   });
   test("a member can have at most 3 requests in progress", async () => {
     const extra = { patientName: "Limit Check", bloodGroup: "A+", units: 1, hospital: "H", city: "Indore", contactName: "C", contactPhone: "9826012345" };
+    await query("DELETE FROM community_alerts WHERE kind = 'BLOOD_REQUEST'"); // the 24-hour alert limit is tested below
     for (let i = 0; i < 3; i += 1) assert.equal((await api("bloodCreate", [], { token: TOKENS.member }).send(extra)).status, 201);
     assertError(
       await api("bloodCreate", [], { token: TOKENS.member }).send(extra),
@@ -1899,6 +1900,202 @@ describe("Blood Help Network: donors, requests, matching, confirmation and admin
       "You already have 3 blood requests in progress. Confirm one as received before adding another.",
     );
     await query("DELETE FROM blood_requests WHERE patient_name = 'Limit Check'");
+  });
+});
+
+describe("Blood requirement alerts, blood donation certificates and Travel Help (owner, 2026-12-30)", () => {
+  const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  const plusDays = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const state = {};
+  const need = {
+    patientName: "Alert Patient",
+    bloodGroup: "AB-",
+    units: 2,
+    hospital: "MY Hospital",
+    city: "Khargone",
+    contactName: "Contact Person",
+    contactPhone: "9826011111",
+    component: "PLATELETS",
+    urgency: "EMERGENCY",
+    neededBy: plusDays(1),
+    notes: "Ward 4, bed 12",
+  };
+  test("blood requirement: new fields saved, and the alert to family heads + donors is recorded (DRY_RUN: sending off)", async () => {
+    await query("DELETE FROM community_alerts");
+    await query("UPDATE blood_requests SET status = 'COMPLETED' WHERE user_id = ?", [IDS.memberUser]);
+    assertError(await api("bloodCreate", [], { token: TOKENS.member }).send({ ...need, component: "BONE" }), 400, /Blood component must be one of/);
+    assertError(await api("bloodCreate", [], { token: TOKENS.member }).send({ ...need, neededBy: plusDays(-1) }), 400, /Needed by" must be a date from today/);
+    const res = await api("bloodCreate", [], { token: TOKENS.member }).send(need);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const r = res.body.request;
+    assert.deepEqual([r.component, r.urgency, r.neededBy, r.notes], ["PLATELETS", "EMERGENCY", plusDays(1), "Ward 4, bed 12"]);
+    assert.equal(res.body.alert.mode, "DRY_RUN");
+    assert.ok(res.body.alert.recipients >= 1, JSON.stringify(res.body.alert));
+    const [row] = await query("SELECT kind, source_ref, mode, status, recipients, emails_sent FROM community_alerts WHERE source_id = ?", [r.id]);
+    assert.deepEqual([row.kind, row.source_ref, row.mode, row.status, Number(row.emails_sent)], ["BLOOD_REQUEST", r.reference, "DRY_RUN", "DONE", 0]);
+    assert.equal(Number(row.recipients), res.body.alert.recipients);
+    state.bloodRequestId = r.id;
+  });
+  test("at most 3 blood requirement alerts per member in 24 hours", async () => {
+    await query("UPDATE blood_requests SET status = 'COMPLETED' WHERE user_id = ?", [IDS.memberUser]);
+    for (let i = 0; i < 2; i += 1) assert.equal((await api("bloodCreate", [], { token: TOKENS.member }).send(need)).status, 201);
+    await query("UPDATE blood_requests SET status = 'COMPLETED' WHERE user_id = ?", [IDS.memberUser]);
+    assertError(await api("bloodCreate", [], { token: TOKENS.member }).send(need), 429, /at most 3 requests in 24 hours/);
+  });
+  test("admin sees the alert log (counts only); members can't", async () => {
+    assertError(await api("communityAlerts", [], { token: TOKENS.member }), 403, /./);
+    const list = await api("communityAlerts", ["?kind=BLOOD_REQUEST"], { token: TOKENS.admin });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.equal(list.body.enabled, false);
+    assert.equal(list.body.alerts.length, 3);
+    assert.ok(!JSON.stringify(list.body).includes("@"), "no contacts in the log");
+  });
+
+  const donation = {
+    donorName: "Ravi Donor",
+    mobile: "9826055555",
+    email: "ravi.donor@example.com",
+    bloodGroup: "O-",
+    donatedOn: today,
+    place: "MY Hospital Blood Bank",
+    city: "Indore",
+    units: 1,
+    postalAddress: "12, Vijay Nagar, Indore",
+    pincode: "452010",
+  };
+  test("blood donation: members only; the form starts from the member's records", async () => {
+    assertError(await api("bloodDonationsMine"), 401, "Authentication required.");
+    assertError(await api("bloodDonationsMine", [], { token: TOKENS.noFamily }), 403, "BLOOD_MEMBERS_ONLY");
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.noFamily }).send(donation), 403, "BLOOD_MEMBERS_ONLY");
+    const mine = await api("bloodDonationsMine", [], { token: TOKENS.other });
+    assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    assert.deepEqual([mine.body.profile.bloodGroup, mine.body.profile.mobile, mine.body.donations], ["O-", "9826055555", []]);
+  });
+  test("report a donation: validation, PENDING, one per date", async () => {
+    assertError(
+      await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, donatedOn: plusDays(1) }),
+      400,
+      /today or within the last 180 days/,
+    );
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, pincode: "12" }), 400, "Enter a valid 6-digit pincode.");
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, postalAddress: "" }), 400, /Postal address is required/);
+    const res = await api("bloodDonationReport", [], { token: TOKENS.other }).send({ ...donation, bloodRequestId: state.bloodRequestId });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(res.body.reference, /^BD-[0-9A-F]{8}$/);
+    assert.deepEqual(
+      [res.body.status, res.body.certificateNo, res.body.courierStatus, res.body.bloodRequestId],
+      ["PENDING", null, "NOT_SENT", state.bloodRequestId],
+    );
+    assert.ok(!("userId" in res.body));
+    state.donationId = res.body.id;
+    assertError(await api("bloodDonationReport", [], { token: TOKENS.other }).send(donation), 409, "You have already reported a donation on this date.");
+    assertError(await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.other }), 409, /once the donation is confirmed/);
+    assertError(
+      await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({ courierStatus: "PRINTED" }),
+      409,
+      /once the donation is confirmed/,
+    );
+  });
+  test("admin: list, reject needs a reason, confirm gives BDC-<year>-0001 and moves the donor's last donation date", async () => {
+    assertError(await api("bloodDonations", [], { token: TOKENS.member }), 403, /./);
+    const list = await api("bloodDonations", ["?status=PENDING"], { token: TOKENS.admin });
+    assert.equal(list.status, 200, JSON.stringify(list.body));
+    assert.deepEqual([list.body.donations.length, list.body.counts.PENDING, list.body.emailConfigured], [1, 1, false]);
+    assertError(
+      await api("bloodDonationReview", [state.donationId], { token: TOKENS.admin }).send({ decision: "REJECTED" }),
+      400,
+      "Write a reason when rejecting a donation.",
+    );
+    const ok = await api("bloodDonationReview", [state.donationId], { token: TOKENS.admin }).send({ decision: "CONFIRMED", remarks: "Blood bank slip seen" });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.donation.status, "CONFIRMED");
+    assert.equal(ok.body.donation.certificateNo, `BDC-${today.slice(0, 4)}-0001`);
+    assert.deepEqual([ok.body.email.sent, ok.body.email.detail], [false, "Email (SMTP) is not set up on the server."]);
+    const [donor] = await query("SELECT DATE_FORMAT(last_donation_date, '%Y-%m-%d') AS d FROM blood_donors WHERE user_id = ?", [IDS.otherUser]);
+    assert.equal(donor.d, today);
+    assertError(
+      await api("bloodDonationReview", [state.donationId], { token: TOKENS.admin }).send({ decision: "REJECTED", remarks: "x" }),
+      409,
+      /can't be rejected/,
+    );
+  });
+  test("certificate: the donor and the admin get the PDF, nobody else; the WhatsApp link works by token", async () => {
+    const own = await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.other }).buffer(true);
+    assert.equal(own.status, 200);
+    assert.match(own.headers["content-type"], /application\/pdf/);
+    assert.match(own.headers["content-disposition"], new RegExp(`NPSI-Blood-Donation-Certificate-BDC-${today.slice(0, 4)}-0001.pdf`));
+    assert.equal((await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.admin })).status, 200);
+    assertError(await api("bloodDonationCertificate", [state.donationId], { token: TOKENS.member }), 404, "Blood donation not found.");
+    const [{ cert_token: token }] = await query("SELECT cert_token FROM blood_donations WHERE id = ?", [state.donationId]);
+    assert.equal((await api("bloodDonationFile", [token])).status, 200);
+    assert.equal((await api("bloodDonationFile", ["0".repeat(48)])).status, 404);
+    const mail = await api("bloodDonationCertificateEmail", [state.donationId], { token: TOKENS.admin });
+    assert.deepEqual([mail.status, mail.body.sent, mail.body.to], [200, false, "ravi.donor@example.com"]);
+    const wa = await api("bloodDonationCertificateWhatsapp", [state.donationId], { token: TOKENS.admin }).send({ manual: true });
+    assert.deepEqual(wa.body, { sent: true, detail: null });
+  });
+  test("courier: printed → dispatched (courier, tracking) → delivered, with dates", async () => {
+    assertError(await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({ courierStatus: "LOST" }), 400, /./);
+    const sent = await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({
+      courierStatus: "DISPATCHED",
+      courierName: "India Post",
+      trackingNumber: "EM123456789IN",
+    });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.deepEqual(
+      [sent.body.courierStatus, sent.body.courierName, sent.body.trackingNumber, Boolean(sent.body.dispatchedAt)],
+      ["DISPATCHED", "India Post", "EM123456789IN", true],
+    );
+    const done = await api("bloodDonationCourier", [state.donationId], { token: TOKENS.admin }).send({ courierStatus: "DELIVERED" });
+    assert.deepEqual([done.body.courierStatus, done.body.trackingNumber, Boolean(done.body.deliveredAt)], ["DELIVERED", "EM123456789IN", true]);
+    const mine = await api("bloodDonationsMine", [], { token: TOKENS.other });
+    assert.deepEqual([mine.body.donations[0].certificateNo, mine.body.donations[0].courierStatus], [`BDC-${today.slice(0, 4)}-0001`, "DELIVERED"]);
+  });
+
+  const trip = {
+    name: "Subhash Patidar",
+    phone: "9826022222",
+    travelDate: plusDays(3),
+    travelTime: "07:30",
+    fromPlace: "Indore",
+    toPlace: "Ghughari",
+    pickupArea: "Vijay Nagar",
+    persons: 2,
+  };
+  test("Travel Help: members only; validation; the request goes to every family head (DRY_RUN)", async () => {
+    assertError(await api("travelCreate"), 401, "Authentication required.");
+    assertError(await api("travelCreate", [], { token: TOKENS.noFamily }).send(trip), 403, "TRAVEL_MEMBERS_ONLY");
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, travelDate: plusDays(-1) }), 400, /Travel date must be from today/);
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, toPlace: "indore" }), 400, "From and To can't be the same place.");
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, pickupArea: "" }), 400, "Pickup location is required.");
+    assertError(await api("travelCreate", [], { token: TOKENS.member }).send({ ...trip, travelTime: "7.30" }), 400, "Time must be HH:MM.");
+    const res = await api("travelCreate", [], { token: TOKENS.member }).send(trip);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(res.body.request.reference, /^TR-[0-9A-F]{8}$/);
+    assert.deepEqual(
+      [res.body.request.status, res.body.request.travelDate, res.body.request.persons, res.body.alert.mode],
+      ["OPEN", plusDays(3), 2, "DRY_RUN"],
+    );
+    state.tripId = res.body.request.id;
+    const [row] = await query("SELECT kind, recipients FROM community_alerts WHERE source_id = ?", [state.tripId]);
+    assert.equal(row.kind, "TRAVEL_REQUEST");
+    assert.equal(Number(row.recipients), res.body.alert.recipients);
+  });
+  test("Travel Help: my requests, close my own only, admin list", async () => {
+    const mine = await api("travelMine", [], { token: TOKENS.member });
+    assert.deepEqual([mine.status, mine.body.requests[0].id], [200, state.tripId]);
+    assertError(await api("travelStatus", [state.tripId], { token: TOKENS.other }).send({ status: "CLOSED" }), 404, "Travel request not found.");
+    assertError(
+      await api("travelStatus", [state.tripId], { token: TOKENS.member }).send({ status: "OPEN" }),
+      400,
+      /must be one of the following values: CLOSED, CANCELLED/,
+    );
+    const closed = await api("travelStatus", [state.tripId], { token: TOKENS.member }).send({ status: "CLOSED" });
+    assert.deepEqual([closed.status, closed.body.status], [200, "CLOSED"]);
+    assertError(await api("travelStatus", [state.tripId], { token: TOKENS.member }).send({ status: "CANCELLED" }), 409, /already closed/);
+    assertError(await api("travelList", [], { token: TOKENS.member }), 403, /./);
+    const all = await api("travelList", ["?status=CLOSED"], { token: TOKENS.admin });
+    assert.deepEqual([all.status, all.body.requests.map((r) => r.id)], [200, [state.tripId]]);
   });
 });
 
@@ -2379,6 +2576,52 @@ describe("member details: marital status (family form, add member) and education
         "Student registration needs your local address in Indore (district Indore).",
       );
     assertError(await api("submitRegistration", [], { token: TOKENS.noFamily }).send(student), 400, "Please upload the payment screenshot again.");
+  });
+  test("Khargone (owner, 2026-12-15, 2026-12-30): a family living in Khargone district picks one of the super admin's villages and writes the full address", async () => {
+    const family = { ...form, type: "FAMILY", maritalStatus: "UNMARRIED", city: "Khargone", address: "Subhash Patidar, Village Bagwa, Distt. Khargone" };
+    const submit = (fields) => api("submitRegistration", [], { token: TOKENS.noFamily }).send({ ...family, ...fields });
+    assertError(await submit({ area: "Vijay Nagar" }), 400, "Choose your village in Khargone district from the list.");
+    assertError(await submit({ area: "" }), 400, "Area is required.");
+    assertError(await submit({ area: "Bagwa", address: "House 4" }), 400, "Write your full village address (name or house, village, district).");
+    // A listed village (any spelling) passes the address checks and reaches the next one (the fee screenshot).
+    const NEXT = "Please upload the payment screenshot again.";
+    assertError(await submit({ area: "bagwa" }), 400, NEXT);
+    // A village the super admin adds can be chosen at once; switched off, it can't.
+    const added = await call("POST", "/api/v1/address-options", { token: TOKENS.admin }).send({
+      kind: "VILLAGE",
+      value: "Contract Gaon",
+      labelHi: "कॉन्ट्रैक्ट गाँव",
+    });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    try {
+      assertError(await submit({ area: "कॉन्ट्रैक्ट गाँव" }), 400, NEXT);
+      assert.equal((await call("PATCH", `/api/v1/address-options/${added.body.id}`, { token: TOKENS.admin }).send({ active: false })).status, 200);
+      assertError(await submit({ area: "Contract Gaon" }), 400, "Choose your village in Khargone district from the list.");
+    } finally {
+      await call("DELETE", `/api/v1/address-options/${added.body.id}`, { token: TOKENS.admin });
+    }
+    // Only the super admin manages the list.
+    assert.equal((await call("POST", "/api/v1/address-options", { token: TOKENS.member }).send({ kind: "VILLAGE", value: "Not Allowed" })).status, 403);
+  });
+  test("Khargone Family Heads: only families living in Khargone district in a community village", async () => {
+    const names = async () => {
+      const res = await api("homeKhargoneFamilyHeads");
+      assert.equal(res.status, 200, JSON.stringify(res.body));
+      return res.body;
+    };
+    const [before] = await query("SELECT id, address, city, district FROM families WHERE family_id = ?", [FAMILY1]);
+    assert.ok(!(await names()).some((row) => row.id === before.id), "a family living elsewhere is not listed");
+    // An Indore address with "Khargone" typed as its district, and a listed village, is still an Indore family.
+    await query("UPDATE families SET address = '4 Main Road, Bagwa', city = 'Indore', district = 'Khargone' WHERE family_id = ?", [FAMILY1]);
+    assert.ok(!(await names()).some((row) => row.id === before.id), "an Indore family is never in Khargone Family Heads");
+    await query("UPDATE families SET address = '4 Main Road, Bagwa', city = 'Khargone', district = 'Khargone' WHERE family_id = ?", [FAMILY1]);
+    try {
+      const row = (await names()).find((head) => head.id === before.id);
+      assert.deepEqual(row && Object.keys(row).sort(), ["id", "name", "photoUrl", "place"]);
+      assert.equal(row.place, "Bagwa", "the village they live in");
+    } finally {
+      await query("UPDATE families SET address = ?, city = ?, district = ? WHERE family_id = ?", [before.address, before.city, before.district, FAMILY1]);
+    }
   });
   test("a Student account can't add family members", async () => {
     await query(

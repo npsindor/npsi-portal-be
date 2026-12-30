@@ -842,6 +842,41 @@ describe("AuthService: Login or Sign up (one screen, a code to the mobile or ema
     users.findByEmail.mock.mockImplementation(async () => user({ id: "u-a", role: "admin", email: "admin@example.com" }));
     await rejectsWith(service.verifyLoginCode({ email: "admin@example.com", code: "123456" }), 403, ADMIN_USE_PASSWORD);
   });
+  test("Log in with one code (owner, 2026-12-30): an existing account gets a code on its mobile and its email; either logs in", async () => {
+    users.findByMobile.mock.mockImplementation(async () => user({ id: "u-1", phone: "9876543210", phoneVerified: true, email: "Member@Example.com" }));
+    users.findByEmail.mock.mockImplementation(async () => user({ id: "u-1", phone: "9876543210", phoneVerified: true, email: "member@example.com" }));
+    users.findById.mock.mockImplementation(async (id: string) => user({ id, phone: "9876543210", email: "member@example.com" }));
+    // Typed the mobile: a code to the mobile and its own code to the account's email.
+    const byMobile = await service.requestLoginCode({ mobile: "9876543210", recaptchaToken: "t" });
+    assert.deepEqual(byMobile.sentTo, ["MOBILE", "EMAIL"]);
+    assert.deepEqual(mobileOtp.send.mock.calls.at(-1)?.arguments, ["9876543210", "LOGIN"]);
+    assert.deepEqual(emailCodes.send.mock.calls.at(-1)?.arguments, ["member@example.com", "LOGIN"]);
+    // Typed the email: the email and the verified mobile.
+    assert.deepEqual((await service.requestLoginCode({ email: "member@example.com", recaptchaToken: "t" })).sentTo, ["EMAIL", "MOBILE"]);
+    // The email's code entered after typing the mobile logs in.
+    mobileOtp.verify.mock.mockImplementation(async () => {
+      throw Object.assign(new Error("Invalid or expired verification code."), { getStatus: () => 400 });
+    });
+    assert.equal((await service.verifyLoginCode({ mobile: "9876543210", code: "123456" })).status, "LOGGED_IN");
+    assert.deepEqual(emailCodes.verify.mock.calls.at(-1)?.arguments, ["member@example.com", "LOGIN", "123456"]);
+    // Neither code: the typed contact's error.
+    await assert.rejects(service.verifyLoginCode({ mobile: "9876543210", code: "000000" }), /Invalid or expired/);
+    // The mobile's code entered after typing the email logs in.
+    mobileOtp.verify.mock.mockImplementation(async () => "verification-token");
+    assert.equal((await service.verifyLoginCode({ email: "member@example.com", code: "999999" })).status, "LOGGED_IN");
+    assert.deepEqual(mobileOtp.verify.mock.calls.at(-1)?.arguments, ["9876543210", "LOGIN", "999999"]);
+  });
+  test("Log in with one code: a mobile that isn't verified gets no code; one send failing still logs in with the other", async () => {
+    users.findByEmail.mock.mockImplementation(async () => user({ id: "u-1", phone: "9876543210", phoneVerified: false, email: "member@example.com" }));
+    const result = await service.requestLoginCode({ email: "member@example.com", recaptchaToken: "t" });
+    assert.equal(result.sentTo, undefined);
+    assert.equal(mobileOtp.send.mock.callCount(), 0);
+    users.findByMobile.mock.mockImplementation(async () => user({ id: "u-1", phone: "9876543210", phoneVerified: true, email: "member@example.com" }));
+    mobileOtp.send.mock.mockImplementation(async () => {
+      throw Object.assign(new Error("Please wait"), { getStatus: () => 429 });
+    });
+    assert.deepEqual((await service.requestLoginCode({ mobile: "9876543210", recaptchaToken: "t" })).sentTo, ["EMAIL"]);
+  });
   test("Register (mobile + email together, owner 2026-12-07): a code goes to each; one that fails to send is skipped", async () => {
     assert.deepEqual(await service.requestLoginCode({ mobile: "98765 43210", email: " Reg@Example.com ", recaptchaToken: "t" }), {
       ok: true,

@@ -187,7 +187,9 @@ export const sagunFields: SagunField[] = [
     en: "Gotra",
     hi: "गोत्र",
     type: "text",
-    required: false,
+    // Mandatory for every profile (owner, 2026-12-30); locked, so Sagun settings can't make it optional again.
+    required: true,
+    locked: true,
     enabled: true,
   },
   {

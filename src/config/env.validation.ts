@@ -1,5 +1,5 @@
 import { plainToInstance } from "class-transformer";
-import { IsOptional, IsString, Matches, validateSync } from "class-validator";
+import { IsIn, IsOptional, IsString, Matches, validateSync } from "class-validator";
 
 const NUMERIC = /^\d*$/;
 
@@ -43,6 +43,9 @@ export class EnvironmentVariables {
   @IsOptional() @IsString() MSG91_WIDGET_ID?: string;
   @IsOptional() @IsString() MSG91_SMS_BIRTHDAY_TEMPLATE_ID?: string;
   @IsOptional() @IsString() MSG91_SMS_BIRTHDAY_VAR?: string;
+  @IsOptional() @IsString() MSG91_SMS_BLOOD_TEMPLATE_ID?: string;
+  @IsOptional() @IsString() MSG91_SMS_TRAVEL_TEMPLATE_ID?: string;
+  @IsOptional() @IsIn(["true", "false"]) COMMUNITY_ALERTS_ENABLED?: string;
   @IsOptional() @IsString() BIRTHDAY_GREETINGS_JOB?: string;
   @IsOptional() @IsString() MSG91_WHATSAPP_CERTIFICATE_TEMPLATE?: string;
   @IsOptional() @IsString() MSG91_WHATSAPP_CERTIFICATE_NUMBER?: string;

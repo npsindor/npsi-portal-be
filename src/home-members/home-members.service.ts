@@ -1,6 +1,9 @@
 import { Injectable } from "@nestjs/common";
+import { activeVillages, matchVillage } from "../address-options/villages.js";
 import { indiaDate } from "../common/validation/fields.js";
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { KHARGONE } from "../registrations/registration.rules.js";
 import { byName, isBirthdayOn, isHead } from "./home-members.rules.js";
 
 // A member made inactive (removed from the family's active list) is not wished.
@@ -9,6 +12,9 @@ const HIDDEN_MEMBER = ["INACTIVE", "Inactive", "REJECTED"];
 const tidy = (value: string | null | undefined) => (value || "").replace(/\s+/g, " ").trim();
 const tidyOrNull = (value: string | null | undefined) => tidy(value) || null;
 const MAX_HEADS = 200;
+type HeadFamily = { address: string | null; village: string | null; nativePlace: string | null };
+// The last part of a saved address ("house, area"): the area, which is the village for a Khargone family.
+const lastPart = (address: string | null) => (address || "").split(",").pop()?.trim() || "";
 
 @Injectable()
 export class HomeMembersService {
@@ -24,28 +30,46 @@ export class HomeMembersService {
 
   // "NPS Family Heads": the heads of the families shown on the home page, in alphabetical order of the head's name.
   // (The first MAX_HEADS families by registration are taken, so the list stays bounded; then sorted by name.)
-  async familyHeads() {
+  familyHeads() {
+    return this.heads({}, (family) => family.village || family.nativePlace);
+  }
+
+  // "Khargone Family Heads" (owner, 2026-12-15, 2026-12-30): only families that registered as living in Khargone
+  // district (current address city Khargone) in one of the listed villages, never an Indore family (a Khargone native
+  // village or a "Khargone" district typed for an Indore address doesn't count). The village shown is where they live.
+  async khargoneFamilyHeads() {
+    const villages = await activeVillages(this.db);
+    return this.heads(
+      { city: KHARGONE },
+      (family) => matchVillage(villages, lastPart(family.address)),
+      (family) => Boolean(matchVillage(villages, lastPart(family.address))),
+    );
+  }
+
+  private async heads(where: Prisma.FamilyWhereInput, placeOf: (family: HeadFamily) => string | null, keep: (family: HeadFamily) => boolean = () => true) {
     const families = await this.db.family.findMany({
-      where: { status: "ACTIVE", showOnHome: true },
+      where: { status: "ACTIVE", showOnHome: true, ...where },
       orderBy: [{ registrationDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
       take: MAX_HEADS,
       select: {
         id: true,
         headName: true,
+        address: true,
         village: true,
         nativePlace: true,
         ownerUserId: true,
         members: { select: { name: true, relationship: true, photoUrl: true } },
       },
     });
-    const photos = await this.ownerPhotos(families.map((family) => family.ownerUserId));
-    return families
+    const shown = families.filter(keep);
+    const photos = await this.ownerPhotos(shown.map((family) => family.ownerUserId));
+    return shown
       .map((family) => {
         const head = family.members.find((member) => isHead(member.relationship));
         return {
           id: family.id,
           name: tidy(head?.name || family.headName),
-          place: tidyOrNull(family.village || family.nativePlace),
+          place: tidyOrNull(placeOf(family)),
           photoUrl: head?.photoUrl || (family.ownerUserId ? photos.get(family.ownerUserId) : null) || null,
         };
       })

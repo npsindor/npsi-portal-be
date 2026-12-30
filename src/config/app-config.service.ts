@@ -85,12 +85,21 @@ export class AppConfigService {
       // goes in the variable MSG91_SMS_BIRTHDAY_VAR (default "name").
       smsBirthdayTemplateId: this.get("MSG91_SMS_BIRTHDAY_TEMPLATE_ID"),
       smsBirthdayVar: this.get("MSG91_SMS_BIRTHDAY_VAR") || "name",
+      // Community alerts by SMS: DLT-approved MSG91 flows. Blood: variables group, hospital, city, phone, ref.
+      // Travel: variables name, to, date, pickup, phone. Without them the alert goes by WhatsApp (notice template).
+      smsBloodTemplateId: this.get("MSG91_SMS_BLOOD_TEMPLATE_ID"),
+      smsTravelTemplateId: this.get("MSG91_SMS_TRAVEL_TEMPLATE_ID"),
       // WhatsApp template (document header + the member's name) for sending the registration certificate.
       certificateTemplate: this.get("MSG91_WHATSAPP_CERTIFICATE_TEMPLATE"),
       // The WhatsApp business number registration certificates are sent from (Sangathan's choice: +91 91798 56878);
       // it must be an integrated number in MSG91. Digits only, with the country code.
       certificateNumber: (this.get("MSG91_WHATSAPP_CERTIFICATE_NUMBER") || "919179856878").replace(/\D/g, ""),
     };
+  }
+  // Community alerts (blood requirement, travel request) to every family head / donor. Off unless the server sets
+  // COMMUNITY_ALERTS_ENABLED=true, so local and test servers only count who would get them (DRY_RUN).
+  get communityAlertsEnabled(): boolean {
+    return this.get("COMMUNITY_ALERTS_ENABLED") === "true";
   }
   // Payment screenshots hold bank details: kept outside the public uploads folder.
   get paymentsDir(): string {

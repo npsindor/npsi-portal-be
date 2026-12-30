@@ -1586,6 +1586,14 @@ model BloodRequest {
   city             String    @db.VarChar(150)
   contactName      String    @map("contact_name") @db.VarChar(150)
   contactPhone     String    @map("contact_phone") @db.VarChar(10)
+  /// What is needed (owner, 2026-12-30): WHOLE_BLOOD, PRBC (red cells), PLATELETS, SDP (single donor platelets), PLASMA.
+  component        String    @default("WHOLE_BLOOD") @db.VarChar(16)
+  /// NORMAL, URGENT (within a day) or EMERGENCY (now).
+  urgency          String    @default("NORMAL") @db.VarChar(12)
+  /// The date the blood is needed by (optional).
+  neededBy         DateTime? @map("needed_by") @db.Date
+  /// Anything else donors should know (ward, patient condition, timings).
+  notes            String?   @db.VarChar(500)
   status           String    @default("IN_PROGRESS") @db.VarChar(16)
   completedAt      DateTime? @map("completed_at") @db.DateTime(0)
   completedById    String?   @map("completed_by_id") @db.VarChar(64)
@@ -1815,4 +1823,109 @@ model NpsiFundingSetting {
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
 
   @@map("npsi_funding_settings")
+}
+
+/// Community alerts (owner, 2026-12-30): a blood requirement or a travel request is sent by email and SMS / WhatsApp to
+/// every family head (and, for blood, every available donor). One row per alert with what was sent; DRY_RUN when the
+/// server has COMMUNITY_ALERTS_ENABLED off (nothing sent, only counted).
+model CommunityAlert {
+  id            String    @id @db.VarChar(64)
+  /// BLOOD_REQUEST or TRAVEL_REQUEST
+  kind          String    @db.VarChar(20)
+  sourceId      String    @map("source_id") @db.VarChar(64)
+  sourceRef     String    @map("source_ref") @db.VarChar(24)
+  createdById   String    @map("created_by_id") @db.VarChar(64)
+  /// SENT or DRY_RUN
+  mode          String    @db.VarChar(10)
+  /// RUNNING or DONE
+  status        String    @default("RUNNING") @db.VarChar(10)
+  recipients    Int       @default(0)
+  emailsSent    Int       @default(0) @map("emails_sent")
+  emailsFailed  Int       @default(0) @map("emails_failed")
+  mobilesSent   Int       @default(0) @map("mobiles_sent")
+  mobilesFailed Int       @default(0) @map("mobiles_failed")
+  /// SMS (DLT flow), WHATSAPP or NONE: how mobiles were reached.
+  mobileChannel String    @default("NONE") @map("mobile_channel") @db.VarChar(10)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  finishedAt    DateTime? @map("finished_at") @db.DateTime(0)
+
+  @@index([kind, createdAt])
+  @@index([sourceId])
+  @@map("community_alerts")
+}
+
+/// A registered member's "I donated blood" record (owner, 2026-12-30). The super admin confirms it (Admin → Blood
+/// Donations); a confirmed donation gets a numbered Blood Donation Certificate, emailed / sent on WhatsApp and printed
+/// and couriered to the postal address (courier status tracked here).
+model BloodDonation {
+  id              String    @id @db.VarChar(64)
+  reference       String    @unique(map: "blood_donations_reference_key") @db.VarChar(20)
+  userId          String    @map("user_id") @db.VarChar(64)
+  donorName       String    @map("donor_name") @db.VarChar(150)
+  mobile          String    @db.VarChar(10)
+  email           String?   @db.VarChar(255)
+  bloodGroup      String    @map("blood_group") @db.VarChar(3)
+  donatedOn       DateTime  @map("donated_on") @db.Date
+  /// Hospital, blood bank or camp.
+  place           String    @db.VarChar(200)
+  city            String    @db.VarChar(150)
+  units           Int       @default(1)
+  /// The community blood request this donation answered, if any.
+  bloodRequestId  String?   @map("blood_request_id") @db.VarChar(64)
+  notes           String?   @db.VarChar(500)
+  /// Where the printed certificate is couriered.
+  postalAddress   String?   @map("postal_address") @db.VarChar(500)
+  pincode         String?   @db.VarChar(6)
+  /// PENDING, CONFIRMED or REJECTED
+  status          String    @default("PENDING") @db.VarChar(12)
+  adminRemarks    String?   @map("admin_remarks") @db.VarChar(500)
+  reviewedById    String?   @map("reviewed_by_id") @db.VarChar(64)
+  reviewedAt      DateTime? @map("reviewed_at") @db.DateTime(0)
+  /// BDC-<year>-<serial>, given on confirmation.
+  certificateNo   String?   @unique(map: "blood_donations_certificate_key") @map("certificate_no") @db.VarChar(20)
+  /// Unguessable token for the certificate's PDF link (WhatsApp document messages).
+  certToken       String?   @unique(map: "blood_donations_cert_token_key") @map("cert_token") @db.VarChar(64)
+  certEmailedAt   DateTime? @map("cert_emailed_at") @db.DateTime(0)
+  certEmailedTo   String?   @map("cert_emailed_to") @db.VarChar(255)
+  certEmailStatus String?   @map("cert_email_status") @db.VarChar(16)
+  certWhatsappAt  DateTime? @map("cert_whatsapp_at") @db.DateTime(0)
+  /// NOT_SENT, PRINTED, DISPATCHED or DELIVERED
+  courierStatus   String    @default("NOT_SENT") @map("courier_status") @db.VarChar(12)
+  courierName     String?   @map("courier_name") @db.VarChar(100)
+  trackingNumber  String?   @map("tracking_number") @db.VarChar(60)
+  dispatchedAt    DateTime? @map("dispatched_at") @db.DateTime(0)
+  deliveredAt     DateTime? @map("delivered_at") @db.DateTime(0)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("blood_donations")
+}
+
+/// Travel Help (owner, 2026-12-30): "I need to go to Khargone" — a member asks for a ride; every family head gets it
+/// by email and SMS / WhatsApp and calls the member directly.
+model TravelRequest {
+  id         String   @id @db.VarChar(64)
+  reference  String   @unique(map: "travel_requests_reference_key") @db.VarChar(20)
+  userId     String   @map("user_id") @db.VarChar(64)
+  name       String   @db.VarChar(150)
+  phone      String   @db.VarChar(10)
+  travelDate DateTime @map("travel_date") @db.Date
+  /// HH:MM, optional.
+  travelTime String?  @map("travel_time") @db.VarChar(5)
+  fromPlace  String   @map("from_place") @db.VarChar(150)
+  toPlace    String   @map("to_place") @db.VarChar(150)
+  /// Where in Indore to be picked up (the registration's Indore areas).
+  pickupArea String   @map("pickup_area") @db.VarChar(150)
+  persons    Int      @default(1)
+  notes      String?  @db.VarChar(500)
+  /// OPEN, CLOSED (found a ride) or CANCELLED
+  status     String   @default("OPEN") @db.VarChar(12)
+  createdAt  DateTime @default(now()) @map("created_at") @db.DateTime(0)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.DateTime(0)
+
+  @@index([userId, createdAt])
+  @@index([status, travelDate])
+  @@map("travel_requests")
 }

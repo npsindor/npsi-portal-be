@@ -3,7 +3,7 @@ import { Transform, Type } from "class-transformer";
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from "class-validator";
 import { RequiredChoice, RequiredText } from "../common/validation/fields.js";
 import { LANGS, type Lang } from "../notifications/notification-texts.js";
-import { BLOOD_GROUPS, MAX_UNITS, REQUEST_STATUSES } from "./blood-help.rules.js";
+import { BLOOD_COMPONENTS, BLOOD_GROUPS, MAX_UNITS, REQUEST_STATUSES, URGENCIES } from "./blood-help.rules.js";
 
 const blankToUndefined = ({ value }: { value: unknown }) =>
   typeof value === "string" && !value.trim() ? undefined : typeof value === "string" ? value.trim() : value;
@@ -58,6 +58,31 @@ export class BloodRequestDto {
 
   @RequiredText("Contact mobile number is required.", 20)
   contactPhone!: string;
+
+  @ApiPropertyOptional({ enum: BLOOD_COMPONENTS, default: "WHOLE_BLOOD", description: "What is needed" })
+  @Transform(blankToUndefined)
+  @IsOptional()
+  @IsIn(BLOOD_COMPONENTS, { message: `Blood component must be one of: ${BLOOD_COMPONENTS.join(", ")}.` })
+  component?: string;
+
+  @ApiPropertyOptional({ enum: URGENCIES, default: "NORMAL" })
+  @Transform(blankToUndefined)
+  @IsOptional()
+  @IsIn(URGENCIES, { message: `Urgency must be one of: ${URGENCIES.join(", ")}.` })
+  urgency?: string;
+
+  @ApiPropertyOptional({ example: "2027-01-05", description: "Needed by (YYYY-MM-DD), today up to 60 days ahead" })
+  @Transform(blankToUndefined)
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Needed by must be YYYY-MM-DD." })
+  neededBy?: string;
+
+  @ApiPropertyOptional({ maxLength: 500, description: "Ward / bed, patient condition, timings — anything donors should know" })
+  @Transform(blankToUndefined)
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: "Notes can be at most 500 characters." })
+  notes?: string;
 
   @ApiPropertyOptional({ enum: LANGS })
   @IsOptional()

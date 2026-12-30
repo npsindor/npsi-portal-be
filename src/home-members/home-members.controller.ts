@@ -16,6 +16,16 @@ export class HomeMembersController {
     return this.service.familyHeads();
   }
 
+  @Get("khargone-family-heads")
+  @ApiOperation({
+    summary: "Public: name, village and photo of the heads of families living in Khargone district (its 63 community villages), A to Z (no ids or contacts)",
+  })
+  @ApiOkResponse({ description: "[{ id, name, place, photoUrl }]" })
+  @ApiTooManyRequestsResponse({ description: "Rate limit exceeded" })
+  khargoneFamilyHeads() {
+    return this.service.khargoneFamilyHeads();
+  }
+
   @Get("birthdays")
   @ApiOperation({ summary: "Public: today's birthdays (India time) of members of the families shown on the home page" })
   @ApiOkResponse({ description: "[{ id, name, place, photoUrl }] — no birth date or age" })
@@ -40,6 +50,7 @@ export class HomeMembersModule implements NestModule {
       .apply(homeListLimiter)
       .forRoutes(
         { path: "home-members/family-heads", method: RequestMethod.GET },
+        { path: "home-members/khargone-family-heads", method: RequestMethod.GET },
         { path: "home-members/birthdays", method: RequestMethod.GET },
         { path: "home-members/anniversaries", method: RequestMethod.GET },
       );
